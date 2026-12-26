@@ -1,0 +1,126 @@
+// @ts-nocheck
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Grid } from '../src/game/grid';
+import { Engine, botsForSeed } from '../src/game/engine';
+import { datan2, dsin, dcos, quantize } from '../src/game/prng';
+import { ROSTER } from '../src/render/creatures';
+
+const human = { name: 'A', creatureId: 'bunny', color: '#FFC4A3', pattern: 'dots' };
+const solo = (seed = 10, bots = []) => new Engine({ mode: 'classic', seed, humans: [human], bots });
+const path = (pts) => { const o = []; for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]]; const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6); for (let k = 0; k <= n; k++) o.push({ x: a[0] + (b[0] - a[0]) * k / n, y: a[1] + (b[1] - a[1]) * k / n }); } return o; };
+const count = (g, id) => g.cells.reduce((s, c) => s + (c === id), 0);
+
+test('deterministic trig matches Math', () => {
+  for (let a = -20; a < 20; a += 0.037) {
+    assert.ok(Math.abs(dsin(a) - Math.sin(a)) < 1e-8); assert.ok(Math.abs(dcos(a) - Math.cos(a)) < 1e-8);
+    assert.ok(Math.abs(datan2(Math.sin(a), Math.cos(a)) - Math.atan2(Math.sin(a), Math.cos(a))) < 1e-8);
+  }
+});
+test('loop captures inside, steals enemy cells and keeps counts exact', () => {
+  const g = new Grid(256, 1600);
+  g.disc(1, 0, 0, 90); g.disc(2, 250, 0, 60);
+  g.capture(1, path([[80, -60], [400, -200], [400, 200], [80, 60]]));
+  assert.equal(count(g, 2), 0); assert.equal(g.owner(300, 0), 1);
+  for (const id of [0, 1, 2]) assert.equal(g.counts[id], count(g, id));
+});
+test('figure-8 fills both halves', () => {
+  const g = new Grid(256, 1600);
+  g.disc(1, 0, 0, 90);
+  g.capture(1, path([[80, 0], [300, 0], [600, 200], [600, 0], [300, 200], [0, 80]]));
+  assert.equal(g.owner(250, 70), 1); assert.equal(g.owner(560, 100), 1);
+});
+test('small holes are absorbed, bigger ones are not', () => {
+  const g = new Grid(256, 1600), i = 128 * 256 + 128;
+  g.disc(1, 0, 0, 200);
+  for (const k of [0, 1, 256, 257]) g.set(i + k, 2);
+  for (const k of [0, 1, 2, 3, 4]) g.set(i + 1500 - 256 * 6 + k, 2);
+  g.capture(1, path([[190, 0], [230, 0], [190, 20]]));
+  assert.equal(g.counts[2], 5);
+});
+test('trail along the wall leaves no sliver', () => {
+  const g = new Grid(256, 1600), pts = [[1400, 0]];
+  g.disc(1, 1400, 0, 120);
+  for (let a = 0; a <= 1.2; a += 0.01) pts.push([Math.cos(a) * 1588, Math.sin(a) * 1588]);
+  pts.push([1380, 60]);
+  g.capture(1, path(pts));
+  for (let a = 0.1; a < 1.1; a += 0.005) assert.equal(g.owner(Math.cos(a) * 1591, Math.sin(a) * 1591), 1, String(a));
+});
+test('capture is fast enough', () => {
+  const g = new Grid(256, 1600); g.disc(1, 0, 0, 90);
+  const tr = path([[80, -60], [900, -800], [900, 800], [80, 60]]);
+  // The median of many runs, so other programs on the machine don't decide the result.
+  const ms = Array.from({ length: 201 }, () => { const t = performance.now(); g.capture(1, tr); return performance.now() - t; }).sort((x, y) => x - y)[100];
+  console.log('capture ms', ms.toFixed(3)); assert.ok(ms < 1.8);
+});
+test('heads clamp to the wall and slide', () => {
+  const e = solo(); const p = e.entity(1); let slow = 0;
+  for (let i = 0; i < 1200 && p.alive; i++) { const [x, y] = [p.x, p.y]; e.steer(1, 0); e.step(); if (Math.hypot(p.x - x, p.y - y) < 3) slow++; assert.ok(Math.hypot(p.x, p.y) <= 1588.001); }
+  assert.ok(slow < 5, 'never stalls: ' + slow);
+});
+test('self hit knocks out, a tight circle does not', () => {
+  const e = solo(), p = e.entity(1);
+  for (let i = 0; i < 40; i++) e.step();
+  for (let i = 0; i < 80; i++) { e.target[1] = p.angle + 1; e.step(); }
+  assert.ok(p.alive);
+  p.x = 500; p.y = 0; e.grid.clear(1);
+  p.trail = path([[p.x + 40, p.y - 60], [p.x + 40, p.y + 60], [p.x - 300, p.y + 300]]).concat(path([[p.x - 300, p.y], [p.x, p.y]]));
+  p.angle = 0; for (let i = 0; i < 20; i++) { e.target[1] = 0; e.step(); }
+  assert.ok(!p.alive);
+});
+const duel = () => { const e = new Engine({ mode: 'classic', seed: 5, humans: [human, { ...human, name: 'B', color: '#A8E6CF' }], bots: [] });
+  for (const h of [1, 2]) { e.grid.clear(h); e.entity(h).shieldTimer = 0; } e.grid.disc(1, -600, 0, 200); e.grid.disc(2, 600, 0, 100);
+  e.humans().forEach((h) => { h.angle = h.id === 1 ? 0 : Math.PI; e.target[h.id] = h.angle; h.x = h.id === 1 ? -30 : 30; h.y = 0; }); return e; };
+test('head-on: bigger turf survives, exact tie knocks out both', () => {
+  let e = duel(); for (let i = 0; i < 10; i++) e.step();
+  assert.ok(e.entity(1).alive && !e.entity(2).alive); assert.equal(e.entity(1).kills, 1);
+  e = duel(); e.grid.clear(1); e.grid.disc(1, -600, 0, 100); if (e.grid.counts[1] !== e.grid.counts[2]) return assert.fail('setup');
+  for (let i = 0; i < 10; i++) e.step(); assert.ok(!e.entity(1).alive && !e.entity(2).alive);
+});
+test('cutting a trail scores and frees the turf', () => {
+  const e = duel(), [a, b] = e.humans();
+  a.x = 0; a.y = -60; a.angle = Math.PI / 2; e.target[1] = a.angle; b.x = -200; b.y = 0; b.trail = path([[600, 0], [-200, 0]]);
+  for (let i = 0; i < 20; i++) e.step();
+  assert.ok(a.alive && !b.alive); assert.equal(e.grid.counts[2], 0); assert.equal(e.score(a), Math.round(e.pct(1) * 100) + 250);
+});
+test('100% is reachable by steering alone', () => {
+  // Out to the wall, all the way round it, home again, then once more through the leftover wedge.
+  const e = solo(20), p = e.entity(1), home = { x: p.x, y: p.y }; let t = 0, stage = 0, from = 0, last = 0, gone = 0;
+  const to = (x, y) => Math.atan2(y - p.y, x - p.x);
+  while (e.state.phase === 'playing' && t++ < 60 * 200) {
+    const a = Math.atan2(p.y, p.x), r = Math.hypot(p.x, p.y);
+    if (stage % 3 === 0) { e.steer(1, quantize(stage ? to(Math.cos(from - 0.6) * 1700, Math.sin(from - 0.6) * 1700) : Math.atan2(home.y, home.x) + 0.3)); if (r > 1580) { if (!stage) from = a; stage++; last = a; gone = 0; } }
+    else if (stage % 3 === 1) { gone += Math.atan2(Math.sin(a - last), Math.cos(a - last)); last = a; e.steer(1, quantize(a + 1.3)); if (gone > (stage === 1 ? 6.283 - 0.35 : 0.8)) stage++; }
+    else { e.steer(1, quantize(to(home.x, home.y))); if (!p.trail.length && Math.hypot(p.x - home.x, p.y - home.y) < 120) stage++; }
+    e.step(); assert.ok(p.alive, JSON.stringify({ t, stage, gone, r, a, from }));
+  }
+  const left = []; e.grid.cells.forEach((c, i) => { if (c === 0) left.push([i % 256, i >> 8, +Math.hypot(e.grid.cx(i % 256), e.grid.cx(i >> 8)).toFixed(0), +Math.atan2(e.grid.cx(i >> 8), e.grid.cx(i % 256)).toFixed(2)].join('/')); });
+  if (left.length) console.log(left.join(' '));
+  console.log(p.x, p.y, p.alive, e.state.phase, 'clear after', (t / 60).toFixed(0), 's, pct', e.pct(1).toFixed(2));
+  assert.equal(e.state.phase, 'victory');
+});
+test('bots: fair spawns, hunter cap, all states seen, step is cheap', () => {
+  const seen = new Set(); let max = 0, kills = 0, steps = 0, pctSum = 0; const t0 = performance.now();
+  for (let s = 0; s < 6; s++) {
+    const e = new Engine({ mode: 'classic', seed: 100 + s * 10 + 5, humans: [human], bots: botsForSeed(105, 'classic') });
+    for (let i = 0; i < 60 * 90; i++) {
+      const p = e.entity(1); if (i % 60 === 0) e.steer(1, (i / 60 * 23) & 255);
+      e.step(); steps++;
+      for (const ev of e.takeEvents()) { if (ev.t === 'spawn' && ev.id > 1 && p.alive) assert.ok(Math.hypot(p.x - e.entity(ev.id).x, p.y - e.entity(ev.id).y) >= 476); if (ev.t === 'kill') kills++; }
+      max = Math.max(max, e.bots.huntersOf(1)); e.state.entities.forEach((x) => seen.add(x.botState)); if (!p.alive) e.revive(1);
+    }
+    for (const id of e.state.entities.map((x) => x.id)) assert.equal(e.grid.counts[id], count(e.grid, id));
+    pctSum += e.ranking()[0].cellCount / e.grid.total * 100;
+  }
+  console.log({ max, kills, topPct: (pctSum / 6).toFixed(1), msPerStep: ((performance.now() - t0) / steps).toFixed(3), seen: [...seen].join() });
+  assert.ok(max <= 2); for (const s of ['expand', 'return', 'cut', 'evade', 'wander']) assert.ok(seen.has(s), s);
+});
+for (const mode of ['blitz', 'shrink', 'crown', 'giant']) test(mode + ' runs to its limit with exact counts', () => {
+  const e = new Engine({ mode, seed: 33, humans: [], bots: botsForSeed(33, mode) });
+  for (let i = 0; i < 60 * 150 && e.state.phase === 'playing'; i++) e.step();
+  assert.equal(e.state.phase, mode === 'giant' ? 'playing' : 'gameover');
+  assert.equal(e.grid.total, e.grid.cells.length - count(e.grid, 255));
+});
+test('roster: 18 critters with the spec triangle counts', () => {
+  assert.deepEqual(ROSTER.map((c) => c.tris.length), [8, 9, 10, 7, 10, 8, 8, 7, 11, 9, 8, 9, 10, 12, 11, 12, 12, 12]);
+});

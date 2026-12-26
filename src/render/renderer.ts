@@ -1,0 +1,336 @@
+import { CONFIG } from '../game/config';
+import type { Engine } from '../game/engine';
+import { Prng, TAU } from '../game/prng';
+import type { Entity, PatternId, Vec2 } from '../game/types';
+import { PALETTE, SpriteCache, critter, shade, type FxShape, type TrailStyle } from './creatures';
+import { facetTile, grainTile, patternTile, traceRegion } from './textures';
+
+type Ctx = CanvasRenderingContext2D;
+export interface Rect { x: number; y: number; w: number; h: number; }
+export interface View { rect: Rect; cam: Camera; }
+
+const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
+
+export class Camera {
+  x = 0; y = 0; zoom = 1;
+  private fresh = true;
+  /** Phones see a touch more world, big monitors draw everything larger. */
+  static fit(r: Rect): number { return clamp(Math.min(r.w, r.h) / 640, 0.85, 1.7); }
+  snap(): void { this.fresh = true; }
+  private ease(x: number, y: number, zoom: number, dt: number): void {
+    const k = this.fresh ? 1 : 1 - Math.pow(1 - CONFIG.CAMERA_LERP, dt * 60);
+    this.x += (x - this.x) * k; this.y += (y - this.y) * k;
+    this.zoom += (zoom - this.zoom) * (this.fresh ? 1 : k * 0.35);
+    this.fresh = false;
+  }
+  follow(p: Vec2, angle: number, pct: number, r: Rect, dt: number): void {
+    const t = clamp((pct - 5) / 55, 0, 1), z = CONFIG.ZOOM_MAX + (CONFIG.ZOOM_MIN_SOLO - CONFIG.ZOOM_MAX) * t;
+    this.ease(p.x + Math.cos(angle) * CONFIG.CAMERA_LOOKAHEAD_PX, p.y + Math.sin(angle) * CONFIG.CAMERA_LOOKAHEAD_PX, z * Camera.fit(r), dt);
+  }
+  frame(a: Vec2, b: Vec2, r: Rect, dt: number): void {
+    const z = Math.min(r.w / (Math.abs(a.x - b.x) + 420), r.h / (Math.abs(a.y - b.y) + 420));
+    this.ease((a.x + b.x) / 2, (a.y + b.y) / 2, clamp(z, CONFIG.ZOOM_MIN_2P * Math.min(1, Camera.fit(r)), Camera.fit(r)), dt);
+  }
+  overview(x: number, y: number, zoom: number, dt: number): void { this.ease(x, y, zoom, dt); }
+}
+
+interface Biome { sky: string; sky2: string; floor: string; rim: string; rimDark: string; cloud: string; props: string[]; kind: 'daisy' | 'cotton' | 'star' | 'shell'; }
+const BIOMES: Record<string, Biome> = {
+  meadow: { sky: '#BFE8D4', sky2: '#D9F3E4', floor: '#FAF6EE', rim: '#FFFFFF', rimDark: '#8CCBAE', cloud: '#F2FFF8', props: ['#FFFFFF', '#FFC4A3', '#FFA8C5'], kind: 'daisy' },
+  candy: { sky: '#FFCFE0', sky2: '#FFE3EC', floor: '#FFF7F2', rim: '#FFFFFF', rimDark: '#F09DBB', cloud: '#FFF4FA', props: ['#FFA8C5', '#9CD6FF', '#FFF0A5'], kind: 'cotton' },
+  starry: { sky: '#8C82C9', sky2: '#A79FDC', floor: '#F4F0FA', rim: '#E9E2FF', rimDark: '#62589E', cloud: '#B9B1E8', props: ['#FFE48A', '#FFFFFF', '#D4BBF9'], kind: 'star' },
+  beach: { sky: '#96DCEB', sky2: '#BDEBF3', floor: '#FBF1DD', rim: '#FFFFFF', rimDark: '#63B8CD', cloud: '#EEFCFF', props: ['#FFA8C5', '#FFC4A3', '#B2C2FF'], kind: 'shell' },
+};
+
+interface Particle { x: number; y: number; vx: number; vy: number; rot: number; spin: number; life: number; max: number; size: number; color: string; shape: FxShape; }
+interface Pop { text: string; x: number; y: number; life: number; color: string; size: number; }
+interface Prop { x: number; y: number; s: number; rot: number; c: number; }
+
+function shapePath(c: Ctx, s: FxShape, r: number): void {
+  c.beginPath();
+  if (s === 'heart') { c.moveTo(0, r); c.bezierCurveTo(-r * 1.6, -r * 0.2, -r * 0.7, -r * 1.3, 0, -r * 0.45); c.bezierCurveTo(r * 0.7, -r * 1.3, r * 1.6, -r * 0.2, 0, r); }
+  else if (s === 'star') { for (let i = 0; i < 10; i++) { const q = i % 2 ? r * 0.45 : r, a = i * TAU / 10 - TAU / 4; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } }
+  else if (s === 'bubble') c.arc(0, 0, r * 0.8, 0, 7);
+  else if (s === 'leaf') { c.moveTo(-r, 0); c.quadraticCurveTo(0, -r, r, 0); c.quadraticCurveTo(0, r, -r, 0); }
+  else if (s === 'drop') { c.moveTo(0, -r); c.quadraticCurveTo(r * 1.2, r * 0.6, 0, r * 0.8); c.quadraticCurveTo(-r * 1.2, r * 0.6, 0, -r); }
+  else if (s === 'crystal') { c.moveTo(0, -r); c.lineTo(r * 0.6, 0); c.lineTo(0, r); c.lineTo(-r * 0.6, 0); }
+  else { c.moveTo(0, -r); c.lineTo(r * 0.9, r * 0.7); c.lineTo(-r * 0.9, r * 0.7); }
+  c.closePath();
+}
+
+export class Renderer {
+  readonly ctx: Ctx;
+  w = 0; h = 0;
+  theme = 'meadow';
+  patternMode = false;
+  names = true;
+  calm = false;             // reduced motion
+  /** Trail and burst style by entity id; anything missing uses the critter's own. */
+  styles = new Map<number, { trail: TrailStyle; fx: FxShape }>();
+  private dpr = 1;
+  private readonly facet: CanvasPattern;
+  private readonly grain: CanvasPattern;
+  private readonly patterns = new Map<PatternId, CanvasPattern | null>();
+  private readonly regions = new WeakMap<Engine, (Path2D | undefined)[]>();
+  private readonly flash = new Float32Array(16);
+  private readonly blink = new Float32Array(16).map(() => 1 + Math.random() * 4);
+  private readonly face = new Float32Array(16).fill(1);
+  private parts: Particle[] = [];
+  private pops: Pop[] = [];
+  private props: Prop[] = [];
+  private clouds: { a: number; d: number; s: number; tris: number[][] }[] = [];
+  private time = 0;
+  private shake = 0;
+  private readonly sprites = new SpriteCache();
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
+    this.facet = this.ctx.createPattern(facetTile(), 'repeat')!;
+    this.grain = this.ctx.createPattern(grainTile(), 'repeat')!;
+    const rng = new Prng(9);
+    for (let i = 0; i < 130; i++) this.props.push({ x: rng.next() * TAU, y: i % 3 ? rng.range(0.9, 0.985) : Math.sqrt(rng.next()) * 0.88, s: rng.range(0.7, 1.4), rot: rng.next() * TAU, c: rng.int(3) });
+    for (let i = 0; i < 16; i++) {
+      const tris: number[][] = [];
+      // Four overlapping faceted puffs, bigger in the middle.
+      for (const [px, py, pr] of [[-62, 8, 30], [58, 10, 27], [24, -12, 42], [-22, -8, 46]]) {
+        const ring = Array.from({ length: 8 }, (_, k) => { const a = k * TAU / 8 + 0.2, q = pr * rng.range(0.9, 1.08); return [px + Math.cos(a) * q, py + Math.sin(a) * q * 0.86]; });
+        ring.forEach((p, k) => { const n = ring[(k + 1) % 8]; tris.push([px - pr * 0.15, py - pr * 0.2, p[0], p[1], n[0], n[1]]); });
+      }
+      this.clouds.push({ a: i / 16 * TAU + rng.range(-0.1, 0.1), d: rng.range(130, 420), s: rng.range(0.9, 1.9), tris });
+    }
+    this.resize();
+  }
+
+  resize(): void {
+    this.dpr = Math.min(window.devicePixelRatio || 1, CONFIG.MAX_DPR);
+    this.w = window.innerWidth; this.h = window.innerHeight;
+    this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
+  }
+
+  toScreen(v: View, x: number, y: number): Vec2 {
+    return { x: v.rect.x + v.rect.w / 2 + (x - v.cam.x) * v.cam.zoom, y: v.rect.y + v.rect.h / 2 + (y - v.cam.y) * v.cam.zoom };
+  }
+
+  clearFx(): void { this.parts = []; this.pops = []; this.flash.fill(0); this.shake = 0; }
+
+  burst(x: number, y: number, color: string, shape: FxShape, count: number, power = 1): void {
+    const shapes: FxShape[] = [shape, 'triangle', shape, 'star', 'heart'];
+    for (let i = 0; i < count && this.parts.length < 300; i++) {
+      const a = Math.random() * TAU, v = (60 + Math.random() * 190) * power, max = 0.6 + Math.random() * 0.6;
+      this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, rot: a, spin: (Math.random() - 0.5) * 12, life: max, max, size: 5 + Math.random() * 7, color: i % 3 ? color : PALETTE[i % 9], shape: shapes[i % 5] });
+    }
+  }
+  confetti(x: number, y: number): void { for (let i = 0; i < 5; i++) this.burst(x + (Math.random() - 0.5) * 300, y + (Math.random() - 0.5) * 300, PALETTE[i * 2], 'star', 34, 1.8); }
+  pop(text: string, x: number, y: number, color = '#5A4660', size = 22): void { this.pops.push({ text, x, y, life: 1.1, color, size }); }
+  flashTurf(id: number): void { this.flash[id] = 1; }
+  bump(): void { this.shake = this.calm ? 0 : 1; }
+  fxOf(e: Entity): FxShape { return this.styles.get(e.id)?.fx ?? critter(e.creatureId).fx; }
+
+  draw(eng: Engine, views: View[], alpha: number, dt: number, ghost?: Engine): void {
+    const c = this.ctx;
+    this.time += dt;
+    this.shake = Math.max(0, this.shake - dt * 4);
+    for (let i = 0; i < 16; i++) {
+      this.flash[i] = Math.max(0, this.flash[i] - dt * 2.5);
+      this.blink[i] -= dt;
+      if (this.blink[i] < -0.11) this.blink[i] = 2.8 + Math.random() * 2.7;
+    }
+    for (const e of eng.state.entities) e.squashPhase = Math.max(0, e.squashPhase - dt / 0.24);
+    for (const p of this.parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 2.5; p.vy = p.vy * (1 - dt * 2.5) + 90 * dt; p.rot += p.spin * dt; }
+    this.parts = this.parts.filter((p) => p.life > 0);
+    for (const p of this.pops) { p.life -= dt; p.y -= 42 * dt; }
+    this.pops = this.pops.filter((p) => p.life > 0);
+
+    const regions = this.refresh(eng), ghostTurf = ghost ? this.refresh(ghost)[1] : undefined;
+    for (const v of views) {
+      const { rect: r, cam } = v, k = this.dpr;
+      c.setTransform(k, 0, 0, k, 0, 0);
+      c.save();
+      c.beginPath(); c.rect(r.x, r.y, r.w, r.h); c.clip();
+      this.sky(eng, v);
+      const z = cam.zoom * k, sx = Math.sin(this.time * 70) * this.shake * 5, sy = Math.cos(this.time * 83) * this.shake * 5;
+      c.setTransform(z, 0, 0, z, (r.x + r.w / 2 - cam.x * cam.zoom + sx) * k, (r.y + r.h / 2 - cam.y * cam.zoom + sy) * k);
+      const hw = r.w / 2 / cam.zoom + 60, hh = r.h / 2 / cam.zoom + 60;
+      const seen = (x: number, y: number, m = 0): boolean => Math.abs(x - cam.x) < hw + m && Math.abs(y - cam.y) < hh + m;
+      this.floor(eng, seen);
+      this.turf(eng, regions);
+      if (ghostTurf && ghost) {
+        c.setLineDash([14, 10]); c.lineWidth = 4; c.strokeStyle = shade(ghost.entity(1).color, -0.3); c.globalAlpha = 0.45; c.stroke(ghostTurf); c.setLineDash([]); c.globalAlpha = 1;
+      }
+      this.rim(eng);
+      for (const e of eng.state.entities) if (e.alive && e.trail.length) this.ribbon(e, eng, alpha);
+      if (ghost) { c.globalAlpha = 0.45; for (const e of ghost.state.entities.slice(0, 1)) if (e.alive) { this.ribbon(e, ghost, alpha); this.actor(e, ghost, alpha, cam.zoom, 0.45); } c.globalAlpha = 1; }
+      for (const e of eng.state.entities) if (e.alive && seen(e.x, e.y)) this.actor(e, eng, alpha, cam.zoom);
+      this.effects(seen);
+      c.restore();
+    }
+    if (views.length > 1) { c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.fillStyle = '#fff'; const r = views[1].rect; if (r.x) c.fillRect(r.x - 3, 0, 6, this.h); else c.fillRect(0, r.y - 3, this.w, 6); }
+  }
+
+  private refresh(eng: Engine): (Path2D | undefined)[] {
+    let list = this.regions.get(eng);
+    if (!list) this.regions.set(eng, list = []);
+    for (const e of eng.state.entities) if (eng.grid.dirty[e.id] || !list[e.id]) { list[e.id] = traceRegion(eng.grid, e.id); eng.grid.dirty[e.id] = 0; }
+    return list;
+  }
+
+  private sky(eng: Engine, v: View): void {
+    const c = this.ctx, b = BIOMES[this.theme] ?? BIOMES.meadow, { rect: r, cam } = v;
+    c.fillStyle = b.sky; c.fillRect(r.x, r.y, r.w, r.h);
+    const R = eng.state.arenaRadius;
+    // Skip the clouds when the rim is off screen.
+    if (Math.hypot(cam.x, cam.y) + Math.hypot(r.w, r.h) / 2 / cam.zoom < R - 20) return;
+    c.save();
+    c.translate(r.x + r.w / 2 - cam.x * cam.zoom, r.y + r.h / 2 - cam.y * cam.zoom); c.scale(cam.zoom, cam.zoom);
+    c.fillStyle = b.sky2;
+    c.beginPath(); for (let i = 0; i < 20; i++) { const a = i * TAU / 20, q = R + (i % 2 ? 190 : 330); c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.fill();
+    for (const q of this.clouds) {
+      const a = q.a + (this.calm ? 0 : this.time * 0.006), x = Math.cos(a) * (R + q.d), y = Math.sin(a) * (R + q.d);
+      c.save(); c.translate(x, y); c.scale(q.s, q.s);
+      q.tris.forEach((t, i) => { c.beginPath(); c.moveTo(t[0], t[1]); c.lineTo(t[2], t[3]); c.lineTo(t[4], t[5]); c.closePath(); c.fillStyle = c.strokeStyle = shade(b.cloud, -[0.05, 0.075, 0.05, 0.02, 0, 0, 0.012, 0.03][i % 8]); c.lineWidth = 0.8; c.fill(); c.stroke(); });
+      c.restore();
+    }
+    c.restore();
+  }
+
+  private arena(R: number, grow = 0): void {
+    const c = this.ctx;
+    c.beginPath();
+    if ((CONFIG.ARENA_SHAPE as string) === 'circle') { c.arc(0, 0, R + grow, 0, TAU); return; }
+    const h = CONFIG.ROUNDED_SQUARE_SIZE / 2 * (R / CONFIG.ARENA_RADIUS_CLASSIC) + grow, q = CONFIG.ROUNDED_SQUARE_CORNER_R + grow;
+    c.moveTo(-h + q, -h); c.arcTo(h, -h, h, h, q); c.arcTo(h, h, -h, h, q); c.arcTo(-h, h, -h, -h, q); c.arcTo(-h, -h, h, -h, q); c.closePath();
+  }
+
+  private floor(eng: Engine, seen: (x: number, y: number, m?: number) => boolean): void {
+    const c = this.ctx, b = BIOMES[this.theme] ?? BIOMES.meadow, R = eng.state.arenaRadius;
+    c.save(); c.translate(0, 26); this.arena(R, 16); c.fillStyle = b.rimDark; c.fill(); c.restore();
+    this.arena(R, 16); c.fillStyle = b.rim; c.fill();
+    this.arena(R); c.fillStyle = b.floor; c.fill(); c.fillStyle = this.grain; c.fill();
+    if (b.kind === 'star') {
+      c.save(); this.arena(R); c.clip(); c.strokeStyle = 'rgba(212,187,249,.28)'; c.lineWidth = 34; c.beginPath();
+      for (let i = -R; i < R; i += 200) { c.moveTo(i, -R); c.lineTo(i, R); c.moveTo(-R, i); c.lineTo(R, i); } c.stroke(); c.restore();
+    }
+    for (const p of this.props) {
+      const x = Math.cos(p.x) * p.y * R, y = Math.sin(p.x) * p.y * R;
+      if (!seen(x, y)) continue;
+      const col = b.props[p.c];
+      c.save(); c.translate(x, y); c.rotate(p.rot); c.scale(p.s, p.s);
+      if (b.kind === 'daisy') {
+        c.fillStyle = shade(col, -0.05); c.strokeStyle = 'rgba(140,110,90,.28)'; c.lineWidth = 1;
+        for (let i = 0; i < 5; i++) { c.rotate(TAU / 5); c.beginPath(); c.moveTo(0, 0); c.lineTo(-5, -12); c.lineTo(5, -12); c.closePath(); c.fill(); c.stroke(); }
+        c.fillStyle = '#FFD66B'; c.beginPath(); c.arc(0, 0, 4, 0, 7); c.fill();
+      } else if (b.kind === 'cotton') {
+        c.fillStyle = col; c.globalAlpha = 0.75; c.fillRect(-9, -2.5, 18, 5); c.rotate(1.1); c.translate(16, 6); c.fillRect(-6, -2, 12, 4);
+      } else if (b.kind === 'star') {
+        c.globalAlpha = 0.55 + 0.45 * Math.sin(this.time * 2 + p.rot * 5); c.fillStyle = shade(col, -0.06); shapePath(c, 'star', 9); c.fill();
+      } else {
+        c.fillStyle = shade(col, -0.03); c.beginPath(); c.moveTo(0, 9); for (let i = 0; i <= 4; i++) { const a = Math.PI * (1.12 + i * 0.19); c.lineTo(Math.cos(a) * 13, Math.sin(a) * 13); } c.fill();
+        c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1.4; c.beginPath(); for (let i = 1; i < 4; i++) { const a = Math.PI * (1.12 + i * 0.19); c.moveTo(0, 8); c.lineTo(Math.cos(a) * 11, Math.sin(a) * 11); } c.stroke();
+      }
+      c.restore();
+    }
+  }
+
+  private turf(eng: Engine, regions: (Path2D | undefined)[]): void {
+    const c = this.ctx, es = eng.state.entities.filter((e) => eng.grid.counts[e.id] > 0 && regions[e.id]);
+    // All the paper thickness first, so no wall ever covers a neighbour's top.
+    c.save(); c.translate(0, 14); c.fillStyle = 'rgba(90,70,96,.10)'; for (const e of es) c.fill(regions[e.id]!); c.restore();
+    c.save(); c.translate(0, 8); for (const e of es) { c.fillStyle = shade(e.color, -0.24); c.fill(regions[e.id]!); } c.restore();
+    for (const e of es) {
+      const p = regions[e.id]!;
+      c.fillStyle = e.color; c.fill(p);
+      c.fillStyle = this.facet; c.fill(p);
+      let pat = this.patterns.get(e.pattern);
+      if (pat === undefined) { const t = patternTile(e.pattern); this.patterns.set(e.pattern, pat = t ? c.createPattern(t, 'repeat') : null); }
+      if (pat && (this.patternMode || e.isPlayer)) { c.globalAlpha = this.patternMode ? 0.34 : 0.09; c.fillStyle = pat; c.fill(p); c.globalAlpha = 1; }
+      if (this.flash[e.id] > 0) { c.fillStyle = `rgba(255,255,255,${this.flash[e.id] * 0.55})`; c.fill(p); }
+      c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = shade(e.color, -0.24); c.stroke(p);
+      c.save(); c.translate(0, 2.2); c.lineWidth = 1.6; c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(p); c.restore();
+    }
+  }
+
+  private rim(eng: Engine): void {
+    const c = this.ctx, b = BIOMES[this.theme] ?? BIOMES.meadow, R = eng.state.arenaRadius;
+    this.arena(R, 8); c.lineWidth = 20; c.strokeStyle = b.rim; c.stroke();
+    this.arena(R, -2); c.lineWidth = 2.5; c.strokeStyle = b.rimDark; c.stroke();
+    this.arena(R, 9); c.setLineDash([12, 12]); c.globalAlpha *= 0.6; c.stroke(); c.globalAlpha = 1; c.setLineDash([]);
+  }
+
+  private pos(e: Entity, eng: Engine, a: number): Vec2 {
+    const p = e.id * 2 - 2;
+    return { x: eng.prev[p] + (e.x - eng.prev[p]) * a, y: eng.prev[p + 1] + (e.y - eng.prev[p + 1]) * a };
+  }
+
+  private ribbon(e: Entity, eng: Engine, alpha: number): void {
+    const c = this.ctx, t = e.trail, h = this.pos(e, eng, alpha), base = c.globalAlpha;
+    if (!t.length) return;
+    c.beginPath(); c.moveTo(t[0].x, t[0].y);
+    for (let i = 1; i < t.length - 1; i++) c.quadraticCurveTo(t[i].x, t[i].y, (t[i].x + t[i + 1].x) / 2, (t[i].y + t[i + 1].y) / 2);
+    c.lineTo(h.x, h.y);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    const s = (w: number, col: string, a = 1, dash?: number[], off = 0): void => {
+      c.globalAlpha = base * a; c.lineWidth = w; c.strokeStyle = col; c.setLineDash(dash ?? []); c.lineDashOffset = off; c.stroke();
+    };
+    const style = this.styles.get(e.id)?.trail ?? critter(e.creatureId).trail;
+    if (style === 'glow') s(22, e.color, 0.35);
+    s(14, shade(e.color, -0.28)); s(10, e.color);
+    if (style === 'stitch') s(2, '#fff', 0.95, [6, 6]);
+    else if (style === 'dash') s(4, '#fff', 0.8, [12, 12]);
+    else if (style === 'puffs') s(8, '#fff', 0.65, [0.1, 17]);
+    else if (style === 'dots' || style === 'glow') s(4.5, '#fff', 0.9, [0.1, 12]);
+    else {
+      c.lineCap = 'butt';
+      if (style === 'washi') s(10, '#fff', 0.5, [7, 7]);
+      else if (style === 'ticks') s(6, shade(e.color, -0.35), 0.7, [3, 10]);
+      else if (style === 'zigzag') { s(5, '#fff', 0.8, [6, 12]); s(10, shade(e.color, -0.2), 0.7, [3, 15], -8); }
+      else PALETTE.slice(3, 7).forEach((col, i) => s(style === 'rainbow' ? 10 : 5, col, 1, style === 'rainbow' ? [12, 36] : [5, 35], -i * (style === 'rainbow' ? 12 : 10)));
+    }
+    c.setLineDash([]); c.globalAlpha = base;
+  }
+
+  private actor(e: Entity, eng: Engine, alpha: number, zoom: number, fade = 1): void {
+    const c = this.ctx, p = this.pos(e, eng, alpha), cr = critter(e.creatureId), R = CONFIG.VISUAL_RADIUS;
+    const cx = Math.cos(e.angle);
+    if (Math.abs(cx) > 0.25) this.face[e.id] = cx < 0 ? -1 : 1;
+    c.fillStyle = 'rgba(90,70,96,.2)'; c.beginPath(); c.ellipse(p.x, p.y + R * 0.95, R * 0.95, R * 0.4, 0, 0, 7); c.fill();
+    c.save(); c.translate(p.x, p.y);
+    if (e.isPlayer && fade === 1) {
+      // A little nose arrow shows exactly where a player is heading.
+      c.save(); c.rotate(e.angle); c.fillStyle = '#fff'; c.strokeStyle = '#5A4660'; c.lineWidth = 2; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(R + 16, 0); c.lineTo(R + 7, -6); c.lineTo(R + 7, 6); c.closePath(); c.stroke(); c.fill(); c.restore();
+    }
+    if (e.shieldTimer > 0) {
+      c.strokeStyle = '#fff'; c.lineWidth = 3; c.globalAlpha = Math.min(1, e.shieldTimer * 2) * 0.9; c.setLineDash([8, 6]); c.lineDashOffset = this.time * 30;
+      c.beginPath(); c.arc(0, 0, R + 12, 0, 7); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    }
+    const q = e.squashPhase, spring = q > 0 ? Math.sin(q * Math.PI * 1.5 + Math.PI / 2 * (1 - q)) * q : 0;
+    this.sprites.draw(c, cr, R, {
+      t: this.calm ? 0 : this.time + e.id, turn: e.turnRate, blink: this.blink[e.id] < 0, squash: spring,
+      flip: this.face[e.id] < 0, crown: fade === 1 && eng.state.crownId === e.id, tint: e.color, alpha: fade,
+    }, zoom * this.dpr);
+    c.restore();
+    if (this.names && (fade < 1 || !e.isPlayer || eng.humans().length > 1)) {
+      c.font = `700 ${11.5 / Math.min(1, zoom * 1.1)}px ${FONT}`; c.textAlign = 'center'; c.lineJoin = 'round';
+      const y = p.y + R * 1.5 + 12 / Math.min(1, zoom * 1.1);
+      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3.5; c.strokeText(e.name, p.x, y); c.fillStyle = '#5A4660'; c.fillText(e.name, p.x, y);
+    }
+  }
+
+  private effects(seen: (x: number, y: number) => boolean): void {
+    const c = this.ctx;
+    for (const p of this.parts) {
+      if (!seen(p.x, p.y)) continue;
+      c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.globalAlpha = Math.min(1, p.life / p.max * 2);
+      shapePath(c, p.shape, p.size); c.fillStyle = p.color; c.fill(); c.strokeStyle = shade(p.color, -0.24); c.lineWidth = 1.4; c.stroke(); c.restore();
+    }
+    c.textAlign = 'center'; c.lineJoin = 'round';
+    for (const p of this.pops) {
+      const k = Math.min(1, (1.1 - p.life) * 8);
+      c.globalAlpha = Math.min(1, p.life * 2.5);
+      c.font = `800 ${p.size * (0.6 + 0.4 * k + 0.25 * Math.sin(k * Math.PI))}px ${FONT}`;
+      c.strokeStyle = '#fff'; c.lineWidth = 6; c.strokeText(p.text, p.x, p.y); c.fillStyle = p.color; c.fillText(p.text, p.x, p.y);
+    }
+    c.globalAlpha = 1;
+  }
+}
+export const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, Nunito, "Arial Rounded MT Bold", "Segoe UI", system-ui, sans-serif';

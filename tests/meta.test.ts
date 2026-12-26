@@ -1,0 +1,55 @@
+// @ts-nocheck
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyMatch, xpToNext } from '../src/meta/progression';
+import { rollover, questsFor } from '../src/meta/quests';
+import { buy, checkUnlocks } from '../src/meta/unlocks';
+import { defaultSave, loadSave, migrateSave, writeSave, SAVE_KEY } from '../src/storage/save';
+import { Recorder, GhostPlayer, decodeChallenge, encodeChallenge, toBase64Url } from '../src/ghosts/replay';
+import { Engine, botsForSeed, makeSeed } from '../src/game/engine';
+import { decodeMatrix, encodeQr, scanQr } from '../src/net/qr';
+
+const at = (d, h = 12) => new Date(2026, 0, d, h).getTime();
+const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, ...o });
+
+test('spec formulas', () => {
+  const s = defaultSave(), r = applyMatch(s, R(), at(1));
+  assert.equal(r.ink, 15 + 30 + 50); assert.equal(r.xp, 150); assert.equal(r.trophies, 20 + 24);
+  assert.equal(xpToNext(1), 120); assert.equal(s.progression.level, 2); assert.equal(s.progression.xp, 30);
+});
+test('multiplayer: ink capped at 100, no trophies, no quests', () => {
+  for (const kind of ['2p', 'p2p', 'ghost']) {
+    const s = defaultSave(), r = applyMatch(s, R({ kind, pct: 100, kills: 20, clear100: true, bestLoop: 50, ghostBeaten: kind === 'ghost' }), at(1));
+    assert.equal(r.ink, 100); assert.equal(r.trophies, 0); assert.equal(s.progression.trophies, 0); assert.ok(!s.streak.quests.some((q) => q.claimed)); assert.equal(s.totalKills, 0);
+  }
+});
+test('streak grows daily, resets on a gap', () => {
+  const s = defaultSave();
+  for (const d of [1, 2, 3]) applyMatch(s, R(), at(d));
+  assert.equal(s.streak.currentDays, 3); assert.ok(s.unlocks.unlockedCreatures.includes('hamster'));
+  assert.equal(applyMatch(s, R(), at(3, 15)).lines.some((l) => l[0].startsWith('First')), false);
+  applyMatch(s, R(), at(5)); assert.equal(s.streak.currentDays, 1); assert.equal(s.streak.bestDays, 3);
+});
+test('clock rollback freezes quests, bonus and streak without resetting', () => {
+  const s = defaultSave(); applyMatch(s, R(), at(4)); applyMatch(s, R({ bestLoop: 20 }), at(5));
+  const before = JSON.stringify(s.streak); rollover(s, at(4)); assert.equal(JSON.stringify(s.streak), before);
+  const r = applyMatch(s, R({ bestLoop: 20 }), at(4));
+  assert.equal(r.lines.some((l) => /First|Wonder/.test(l[0])), false); assert.equal(s.streak.currentDays, 2); assert.equal(s.streak.lastSeenEpochMs, at(5));
+  applyMatch(s, R(), at(6)); assert.equal(s.streak.currentDays, 3);
+});
+test('daily quests are deterministic', () => { assert.deepEqual(questsFor('2026-01-01'), questsFor('2026-01-01')); assert.equal(questsFor('x').length, 3); });
+test('unlocks and purchases are idempotent', () => {
+  const s = defaultSave(); s.progression.ink = 400;
+  assert.ok(buy(s, 'critter', 'shiba')); assert.ok(!buy(s, 'critter', 'shiba')); assert.equal(s.progression.ink, 250);
+  assert.ok(!buy(s, 'critter', 'axolotl')); assert.ok(!buy(s, 'critter', 'unicorn'));
+  s.progression.level = 9; assert.ok(checkUnlocks(s).length > 0); assert.equal(checkUnlocks(s).length, 0);
+});
+test('corrupt, hostile, v1 and quota-failing storage', () => {
+  const mem = (t) => ({ getItem: (k) => (k === SAVE_KEY ? t : null), setItem() {} });
+  for (const t of ['{bad', '[]', 'null', '5', '{"version":9}']) { const r = loadSave(mem(t)); assert.deepEqual(r.save, defaultSave()); assert.ok(r.notice); }
+  assert.ok(loadSave({ getItem() { throw new Error('blocked'); } }).notice);
+  assert.equal(writeSave({ setItem() { throw new Error('quota'); } }, defaultSave()), false);
+  const v1 = migrateSave({ version: 1, highScorePct: 44, unlocks: { unlockedCreatures: ['fox', 'fox', 7] }, progression: { ink: 'lots', level: 0 } });
+  assert.equal(v1.version, 2); assert.equal(v1.highScorePct, 44); assert.deepEqual(v1.unlocks.unlockedCreatures, ['bunny', 'cat', 'fox']); assert.equal(v1.progression.ink, 0);
+  assert.deepEqual(migrateSave(JSON.parse(JSON.stringify(v1))), v1);
+});

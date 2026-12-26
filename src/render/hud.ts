@@ -1,0 +1,92 @@
+import { CONFIG } from '../game/config';
+import type { Engine } from '../game/engine';
+import type { Vec2 } from '../game/types';
+import type { Stick } from '../input/dualPointer';
+
+export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+/** Toasts appear one at a time so a big match end stays readable. */
+export class Toasts {
+  private queue: string[] = [];
+  private busy = false;
+  add(...lines: string[]): void { this.queue.push(...lines); if (!this.busy) this.next(); }
+  private next(): void {
+    const t = this.queue.shift();
+    this.busy = t !== undefined;
+    if (t === undefined) return;
+    const el = document.createElement('div');
+    el.className = 'toast'; el.textContent = t;
+    $('toasts').append(el);
+    setTimeout(() => { el.remove(); this.next(); }, 1900);
+  }
+}
+
+export interface HudInfo { duo: boolean; flip: boolean; me: number; race?: string; tip?: string; }
+
+/** Everything drawn over a running match. Text refreshes five times a second, sticks every frame. */
+export class Hud {
+  private readonly root = $('hud');
+  private readonly map = document.createElement('canvas');
+  private image: ImageData | null = null;
+  private timer = 0;
+  private info: HudInfo = { duo: false, flip: false, me: 1 };
+  private rgb: number[][] = [];
+
+  show(info: HudInfo, eng: Engine): void {
+    this.info = info; this.timer = 0;
+    this.root.hidden = false;
+    this.root.className = `hud${info.duo ? ' duo' : ''}${info.flip ? ' flip' : ''}`;
+    this.root.innerHTML = `<div class="score"><b id="h-pct"></b><span id="h-sub"></span></div>
+      ${info.duo ? '<div class="p2score"><b id="h-pct2"></b><span id="h-sub2"></span></div>' : ''}
+      <div class="clock" id="h-clock"></div><div class="race" id="h-race" hidden></div><ol class="board" id="h-board"></ol>
+      <canvas id="mini" width="224" height="224"></canvas>
+      <button class="btn" id="pause" data-act="pause" aria-label="Pause"><i></i></button>
+      <div id="h-sticks"></div>${info.tip ? `<div class="tip" id="h-tip">${esc(info.tip)}</div>` : ''}`;
+    this.map.width = this.map.height = eng.grid.n;
+    this.image = this.map.getContext('2d')!.createImageData(eng.grid.n, eng.grid.n);
+    this.rgb = eng.state.entities.map((e) => { const v = parseInt(e.color.slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255]; });
+  }
+  hide(): void { this.root.hidden = true; }
+  dropTip(): void { document.getElementById('h-tip')?.remove(); }
+
+  update(eng: Engine, dt: number, sticks: (Stick | null)[], race?: string): void {
+    $('h-sticks').innerHTML = sticks.map((s) => (s ? `<div class="stick" style="left:${s.ox}px;top:${s.oy}px"><i style="transform:translate(${s.x - s.ox}px,${s.y - s.oy}px)"></i></div>` : '')).join('');
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.timer = 0.2;
+    const s = eng.state, mine = this.info.duo ? [1, 2] : [this.info.me];
+    mine.forEach((id, i) => {
+      const e = eng.entity(id), n = i ? '2' : '';
+      $(`h-pct${n}`).textContent = e.alive ? `${eng.pct(id).toFixed(1)}%` : 'Resting';
+      $(`h-sub${n}`).textContent = `${this.info.duo ? `${e.name} · ` : ''}${eng.score(e)} points · ${e.kills} ${e.kills === 1 ? 'boop' : 'boops'}`;
+    });
+    const left = Math.max(0, Math.ceil(eng.limit - s.elapsedSec)), clock = $('h-clock');
+    clock.textContent = eng.limit ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+    clock.className = left <= 10 ? 'clock low' : 'clock';
+    const raceEl = $('h-race'); raceEl.hidden = !race; if (race) raceEl.textContent = race;
+    if (!this.info.duo) {
+      const rank = eng.ranking(), rows = rank.slice(0, 5), me = eng.entity(this.info.me);
+      if (!rows.includes(me)) rows[4] = me;
+      $('h-board').innerHTML = rows.map((e) => `<li class="${e.id === this.info.me ? 'me' : ''}"><i style="background:${e.color}"></i><span>${rank.indexOf(e) + 1}. ${esc(e.name)}</span><b>${eng.pct(e.id).toFixed(1)}</b></li>`).join('');
+    }
+    this.minimap(eng);
+  }
+
+  private minimap(eng: Engine): void {
+    const img = this.image, { cells, extent } = eng.grid;
+    if (!img) return;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i], o = i * 4, v = this.rgb[c - 1];
+      img.data[o] = v ? v[0] * 0.93 : c ? 205 : 250; img.data[o + 1] = v ? v[1] * 0.93 : c ? 225 : 246; img.data[o + 2] = v ? v[2] * 0.93 : c ? 218 : 238; img.data[o + 3] = 255;
+    }
+    this.map.getContext('2d')!.putImageData(img, 0, 0);
+    const g = $<HTMLCanvasElement>('mini').getContext('2d')!, S = CONFIG.MINIMAP_SIZE_PX * 2;
+    g.drawImage(this.map, 0, 0, S, S);
+    const at = (p: Vec2): [number, number] => [(p.x / extent + 1) * S / 2, (p.y / extent + 1) * S / 2];
+    for (const e of eng.state.entities) {
+      if (!e.alive || !(e.isPlayer || eng.state.crownId === e.id)) continue;
+      g.beginPath(); g.arc(...at(e), e.isPlayer ? 8 : 6, 0, 7); g.fillStyle = e.isPlayer ? '#4E3B54' : '#F2B53C'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
+    }
+  }
+}

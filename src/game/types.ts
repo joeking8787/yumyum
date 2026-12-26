@@ -1,0 +1,115 @@
+export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
+export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
+export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown';
+
+/** The spec's eight patterns, plus the five extra ones its critter roster calls for. */
+export type PatternId = 'none' | 'stripes' | 'dots' | 'hatch' | 'waves' | 'chevrons' | 'hex' | 'scales'
+  | 'diagonal' | 'grid' | 'crosshatch' | 'feathers' | 'sparkle';
+
+export interface Vec2 { x: number; y: number; }
+
+export interface Entity {
+  id: number;            // 1..13 (0 = empty, 255 = wall)
+  isPlayer: boolean;
+  playerSlot?: 1 | 2;    // for Same-Device 2P
+  name: string;
+  creatureId: string;
+  color: string;
+  pattern: PatternId;
+  x: number; y: number;
+  angle: number;         // radians
+  turnRate: number;      // current rad/s for wiggle animation
+  alive: boolean;
+  trail: Vec2[];         // active ribbon points outside safe turf
+  cellCount: number;     // running O(1) count on logical grid
+  kills: number;
+  shieldTimer: number;   // 1.2 s spawn grace
+  blinkTimer: number;    // 2.8–5.5 s
+  squashPhase: number;   // spring squash-and-stretch timer
+  botState?: BotState;
+  stateTimer?: number;
+}
+
+export interface GameState {
+  phase: 'menu' | 'playing' | 'paused' | 'victory' | 'gameover';
+  mode: GameModeId;
+  elapsedSec: number;
+  entities: Entity[];
+  crownId: number | null;
+  crownDebounceTimer: number;
+  arenaRadius: number;
+  totalPlayableCells: number;
+}
+
+export interface ProgressionState {
+  ink: number;
+  xp: number;
+  level: number;
+  trophies: number;
+  league: LeagueId;
+  totalCrownSec: number;
+  wins100: number;
+  zeroDeathWins: number;
+  matchWins: number;           // any win; drives the Koala unlock (added to the spec's block)
+}
+
+export interface QuestProgress {
+  id: string;
+  target: number;
+  value: number;
+  claimed: boolean;
+}
+
+export interface DailyStreak {
+  localDate: string;           // "YYYY-MM-DD"
+  lastSeenEpochMs: number;     // clock-skew protection anchor
+  currentDays: number;
+  bestDays: number;
+  firstMatchBonusClaimed: boolean;
+  quests: QuestProgress[];
+}
+
+export interface UnlockLedger {
+  unlockedCreatures: string[]; // Critter Sticker Book IDs
+  skins: string[];
+  patterns: string[];
+  trails: string[];
+  victoryFx: string[];
+  themes: string[];
+  modes: string[];
+  achievements: string[];
+}
+
+export interface SaveDataV2 {
+  version: 2;
+  highScorePct: number;
+  highScorePoints: number;
+  totalKills: number;
+  gamesPlayed: number;
+  bestTimeTo100Sec: number | null;
+  activeCreatureId: string;
+  selected: {
+    skin: string;
+    pattern: string;
+    trail: string;
+    fx: string;
+    theme: string;
+  };
+  progression: ProgressionState;
+  streak: DailyStreak;
+  unlocks: UnlockLedger;
+  multiplayer: {
+    local2pWins: number;
+    local2pMatches: number;
+    ghostsBeaten: number;
+    /** `bytes` holds the full challenge code, so seed and mode travel with the headings. */
+    savedGhosts: Array<{ id: string; name: string; pct: number; bytes: string; }>;
+  };
+  settings: {
+    soundOn: boolean;
+    ambientOn: boolean;
+    patternMode: boolean;
+    controlMode: 'joystick' | 'drag';
+    difficulty: 'easy' | 'normal' | 'hard';
+  };
+}

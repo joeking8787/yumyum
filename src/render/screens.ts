@@ -1,0 +1,152 @@
+import { LEAGUE_IDS, MODES } from '../game/engine';
+import type { GameModeId, SaveDataV2 } from '../game/types';
+import { LEAGUES, leagueFor, prestige, xpToNext, type Rewards } from '../meta/progression';
+import { clockFrozen, questInfo } from '../meta/quests';
+import { ACHIEVEMENTS, THEMES } from '../meta/unlocks';
+import { ROSTER, critter, drawCritter } from './creatures';
+import { esc } from './hud';
+
+/* Pure HTML builders. Clicks are handled in app.ts through data-act and data-v. */
+const btn = (act: string, label: string, cls = '', v = '', extra = ''): string => `<button class="btn ${cls}" data-act="${act}" data-v="${esc(v)}" ${extra}>${label}</button>`;
+const pressed = (on: boolean): string => `aria-pressed="${on}"`;
+export const ink = (n: number): string => `<span class="stat"><i class="gem"></i><b>${n.toLocaleString()}</b> Ink</span>`;
+export const sheet = (title: string, body: string, back = 'menu', tabs = ''): string =>
+  `<div class="dim"><section class="sheet" role="dialog" aria-label="${esc(title)}"><header><h2>${title}</h2>${back ? btn('go', 'Back', '', back) : ''}</header>${tabs}<div class="body">${body}</div></section></div>`;
+
+const LETTERS: [string, string, string, number, number][] = [['Y', '#FF9E91', '#D9675B', -7, 0], ['u', '#FFC46B', '#D68F2E', 4, 4], ['m', '#7FD6B4', '#43A580', -3, 0], ['Y', '#8CC9F7', '#4A93CC', 6, -3], ['u', '#C3A4F5', '#8A67C9', -5, 4], ['m', '#FF93B8', '#D25A85', 5, 0]];
+const logo = `<h1 class="logo" aria-label="YumYum">${LETTERS.map(([l, c, d, r, y]) => `<span aria-hidden="true" style="--c:${c};--d:${d};--r:${r}deg;--y:${y}%">${l}</span>`).join('')}</h1>`;
+
+export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): string {
+  const p = s.progression, l = LEAGUES[leagueFor(p.trophies)], next = LEAGUES[leagueFor(p.trophies) + 1] as typeof l | undefined, stars = prestige(p.level);
+  return `<div class="menu"><div class="stats">
+      <span class="stat"><b>Level ${p.level}${stars ? ` · Prestige ${stars}` : ''}</b><span class="bar"><i style="width:${p.xp / xpToNext(p.level) * 100}%"></i></span></span>
+      <span class="stat"><i class="medal" style="background:${l.id === 'paper' ? '#c9b8a8' : l.color}"></i><b>${l.name}</b>${p.trophies}${next ? ` / ${next.at}` : ''}</span>${ink(p.ink)}</div>
+    <div class="hero">${logo}
+      <div class="pick"><div class="picker">${btn('critter', '‹', 'round', '-1', 'aria-label="Previous critter"')}<canvas id="hero" width="340" height="340"></canvas>${btn('critter', '›', 'round', '1', 'aria-label="Next critter"')}</div>
+      <p class="name" id="hero-name">${critter(s.activeCreatureId).name}</p></div>
+      <div class="side">${btn('play', 'Play', 'go')}
+      <div class="modes">${(Object.keys(MODES) as GameModeId[]).map((m) => { const open = s.unlocks.modes.includes(m); return `<button class="chip" data-act="mode" data-v="${m}" ${pressed(m === mode)} ${open ? '' : 'disabled'}>${MODES[m].name}${open ? '' : `<small>${LEAGUES[LEAGUE_IDS.indexOf(MODES[m].league)].name} League</small>`}</button>`; }).join('')}</div>
+      <p class="blurb">${MODES[mode].blurb}</p></div></div>
+    <div>${update ? `<div class="row update">${btn('update', 'Update ready. Tap to reload', 'butter')}</div>` : ''}
+    <nav class="nav">${btn('go', 'Stickers', 'berry', 'book')}${btn('go', 'Quests', 'mint', 'quests')}${btn('go', 'Airplane', 'sky', 'air')}${btn('go', 'Settings', 'lav', 'settings')}</nav></div></div>`;
+}
+
+export type BookTab = 'critters' | 'style' | 'arenas' | 'badges';
+const STYLE_NAMES: Record<string, string> = { dots: 'Dots', washi: 'Washi tape', ticks: 'Ticks', zigzag: 'Zigzag', stitch: 'Stitches', dash: 'Feather dash', confetti: 'Confetti', puffs: 'Puffs', glow: 'Glow', rainbow: 'Rainbow' };
+const nice = (id: string): string => STYLE_NAMES[id] ?? id[0].toUpperCase() + id.slice(1);
+export function bookScreen(s: SaveDataV2, tab: BookTab): string {
+  const u = s.unlocks, names: Record<BookTab, string> = { critters: 'Critters', style: 'Style', arenas: 'Arenas', badges: 'Badges' };
+  const tabs = `<div class="tabs">${(Object.keys(names) as BookTab[]).map((t) => `<button class="chip" data-act="tab" data-v="${t}" ${pressed(t === tab)}>${names[t]}</button>`).join('')}</div>`;
+  let body: string;
+  if (tab === 'critters') {
+    body = `<div class="line"><div>${ROSTER.filter((c) => u.unlockedCreatures.includes(c.id)).length} of ${ROSTER.length} found</div>${ink(s.progression.ink)}</div><div class="album">${ROSTER.map((c) => {
+      const own = u.unlockedCreatures.includes(c.id), art = `<canvas data-critter="${c.id}" data-own="${own ? 1 : ''}" width="172" height="172"></canvas>`;
+      return own ? `<button class="card" style="--c:${c.color}" data-act="pick" data-v="${c.id}" ${pressed(c.id === s.activeCreatureId)}>${art}<b>${c.name}</b><small>${c.tier}</small></button>`
+        : `<div class="card locked">${art}<b>${c.tier === 'Secret' ? '???' : c.name}</b><small>${c.ink ? c.tier : c.how}</small>${c.ink ? btn('buy', `${c.ink} Ink`, 'butter', c.id, s.progression.ink < c.ink ? 'disabled' : '') : ''}</div>`;
+    }).join('')}</div>`;
+  } else if (tab === 'style') {
+    const group = (label: string, key: 'skin' | 'pattern' | 'trail' | 'fx', list: string[]): string => `<div><b>${label}</b><div class="opts"><button class="chip" data-act="style" data-v="${key}:auto" ${pressed(s.selected[key] === 'auto')}>Match critter</button>${list.map((v) => key === 'skin'
+      ? `<button class="dot" style="--c:${v}" aria-label="Colour ${v}" data-act="style" data-v="skin:${v}" ${pressed(s.selected.skin === v)}></button>`
+      : `<button class="chip" data-act="style" data-v="${key}:${v}" ${pressed(s.selected[key] === v)}>${nice(v)}</button>`).join('')}</div></div>`;
+    body = `<p>New critters bring new colours, patterns, ribbons and bursts. Mix them however you like.</p>${group('Colour', 'skin', u.skins)}${group('Turf pattern', 'pattern', u.patterns)}${group('Ribbon', 'trail', u.trails)}${group('Burst', 'fx', u.victoryFx)}`;
+  } else if (tab === 'arenas') {
+    const look: Record<string, string> = { meadow: '#BFE8D4,#FAF6EE', candy: '#FFCFE0,#FFF7F2', starry: '#8C82C9,#F4F0FA', beach: '#96DCEB,#FBF1DD' };
+    body = `<div class="album">${THEMES.map((t) => {
+      const own = u.themes.includes(t.id), art = `<div class="swatch" style="background:radial-gradient(circle at 50% 110%,${look[t.id].split(',')[1]} 62%,#fff 63% 68%,${look[t.id].split(',')[0]} 69%)"></div>`;
+      return own ? `<button class="card" data-act="theme" data-v="${t.id}" ${pressed(s.selected.theme === t.id)}>${art}<b>${t.name}</b></button>` : `<div class="card locked">${art}<b>${t.name}</b><small>${t.ink ? '' : t.how}</small>${t.ink ? btn('buy-theme', `${t.ink} Ink`, 'butter', t.id, s.progression.ink < t.ink ? 'disabled' : '') : ''}</div>`;
+    }).join('')}</div>`;
+  } else {
+    const best = s.bestTimeTo100Sec;
+    body = `<div class="gains"><span class="stat">Best turf <b>${s.highScorePct.toFixed(1)}%</b></span><span class="stat">Best score <b>${s.highScorePoints.toLocaleString()}</b></span><span class="stat">Boops <b>${s.totalKills}</b></span>${best ? `<span class="stat">Fastest 100% <b>${Math.floor(best / 60)}:${String(Math.floor(best % 60)).padStart(2, '0')}</b></span>` : ''}</div>
+      ${ACHIEVEMENTS.map((a) => { const got = u.achievements.includes(a.id); return `<div class="quest ${got ? 'done' : ''}"><div class="line"><div><b>${a.name}</b><small>${a.how}</small></div>${got ? '<b>Earned</b>' : ''}</div></div>`; }).join('')}`;
+  }
+  return sheet('Sticker Book', body, 'menu', tabs);
+}
+
+export function questScreen(s: SaveDataV2, now: number): string {
+  const k = s.streak;
+  return sheet('Daily quests', `${clockFrozen(s, now) ? '<p class="note">This device’s clock has gone backwards, so quests are paused. Your streak is safe and picks up again once the clock catches up.</p>' : ''}
+    <div class="gains"><span class="stat">Streak <b>${k.currentDays} ${k.currentDays === 1 ? 'day' : 'days'}</b></span><span class="stat">Best <b>${k.bestDays}</b></span></div>
+    <p class="mid">${k.firstMatchBonusClaimed ? 'You’ve played today. Come back tomorrow to grow your streak.' : 'Play one match today for +50 Ink and to grow your streak.'}</p>
+    ${k.quests.map((q) => { const i = questInfo(q.id); return i ? `<div class="quest ${q.claimed ? 'done' : ''}"><div class="line"><div><b>${i.name}</b><small>${i.text}</small></div><b>${q.claimed ? 'Done!' : `+${i.ink} Ink`}</b></div><div class="bar"><i style="width:${Math.min(100, q.value / q.target * 100)}%"></i></div></div>` : ''; }).join('')}
+    <p class="mid">Quests count in matches you play from the main menu.</p>`);
+}
+
+const toggle = (label: string, note: string, act: string, on: boolean): string =>
+  `<div class="line"><div>${label}<small>${note}</small></div><button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" data-act="${act}"></button></div>`;
+const choice = (label: string, act: string, opts: [string, string][], cur: string): string =>
+  `<div><b>${label}</b><div class="opts">${opts.map(([v, n]) => `<button class="chip" data-act="${act}" data-v="${v}" ${pressed(v === cur)}>${n}</button>`).join('')}</div></div>`;
+
+export function settingsScreen(s: SaveDataV2): string {
+  const t = s.settings;
+  return sheet('Settings', `${toggle('Sound', 'Chimes, pops and fanfares', 'sound', t.soundOn)}${toggle('Gentle hum', 'Soft background tones', 'hum', t.ambientOn)}
+    ${toggle('Bold patterns', 'Marks every turf with a strong pattern, so colours are easier to tell apart', 'patterns', t.patternMode)}
+    ${choice('Touch steering', 'control', [['joystick', 'Joystick'], ['drag', 'Follow my finger']], t.controlMode)}
+    <div><b>Back up progress</b><p>Copy this code somewhere safe, or paste one here to restore it.</p></div>
+    <textarea id="backup" rows="3" spellcheck="false" aria-label="Backup code">${esc(JSON.stringify(s))}</textarea>
+    <div class="row">${btn('backup-copy', 'Copy', 'mint')}${btn('backup-file', 'Save file', 'sky')}${btn('backup-open', 'Open file', 'sky')}${btn('backup-load', 'Restore', 'berry')}</div><input type="file" id="backup-in" accept=".json,application/json" hidden>`);
+}
+
+export interface AirOptions { mode: 'classic' | 'blitz'; flip: boolean; split: boolean; p2: string; }
+export function airScreen(): string {
+  const card = (title: string, text: string, label: string, v: string, cls: string): string => `<div class="quest"><div class="line"><div><b>${title}</b><small>${text}</small></div>${btn('go', label, cls, v)}</div></div>`;
+  return sheet('Airplane mode', `<p>Play together with no internet at all.</p>
+    ${card('Two players, one screen', 'Share a phone, tablet or keyboard', 'Set up', 'duo', 'mint')}
+    ${card('Ghost duel', 'Race a recording of someone’s best run', 'Open', 'ghosts', 'lav')}
+    ${card('Two phones', 'Connect over the same Wi-Fi or hotspot by scanning codes', 'Connect', 'link', 'sky')}
+    <p class="mid">These matches earn up to 100 Ink each, and no trophies.</p>`);
+}
+const playOptions = (s: SaveDataV2, o: AirOptions): string => choice('Match', 'air-mode', [['classic', 'Classic, 3 minutes'], ['blitz', 'Blitz, 1 minute']], o.mode) + choice('Bots', 'difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], s.settings.difficulty);
+export function duoScreen(s: SaveDataV2, o: AirOptions): string {
+  return sheet('Two players, one screen', `<div class="row"><div class="card" style="--c:${critter(s.activeCreatureId).color}"><canvas data-critter="${s.activeCreatureId}" data-own="1" width="172" height="172"></canvas><b>Player 1</b><small>W A S D, or the ${innerHeight > innerWidth ? 'bottom' : 'left'} half</small></div>
+    <button class="card" style="--c:${critter(o.p2).color}" data-act="p2"><canvas data-critter="${o.p2}" data-own="1" width="172" height="172"></canvas><b>Player 2</b><small>Arrow keys, or the ${innerHeight > innerWidth ? 'top' : 'right'} half. Tap to change</small></button></div>
+    ${playOptions(s, o)}${toggle('Face to face', 'Turns player 2’s score around for a tablet flat on a table', 'flip', o.flip)}${toggle('Split screen when apart', 'Gives each player a view when you wander far from each other', 'split', o.split)}
+    <div class="row">${btn('duo-start', 'Start', 'go')}</div><p class="mid">Wins so far: player 1 has won ${s.multiplayer.local2pWins} of ${s.multiplayer.local2pMatches}.</p>`, 'air');
+}
+export function ghostScreen(s: SaveDataV2): string {
+  return sheet('Ghost duel', `<p>Finish a match from the main menu, then choose <b>Share as a ghost</b>. A friend can race it on their own device.</p>
+    ${s.multiplayer.savedGhosts.map((g, i) => `<div class="quest"><div class="line"><div><b>${esc(g.name)}</b><small>${g.pct.toFixed(1)}% of the arena</small></div>${btn('ghost-share', 'Share', '', String(i))}${btn('ghost-race', 'Race', 'mint', String(i))}</div></div>`).join('') || '<p class="note">No saved ghosts yet.</p>'}
+    <div><b>Got a challenge code?</b></div><textarea id="code" rows="3" spellcheck="false" placeholder="Paste it here" aria-label="Challenge code"></textarea>
+    <div class="row">${btn('ghost-code', 'Race this code', 'mint')}${btn('ghost-scan', 'Scan a QR code', 'sky')}</div><p class="note" id="err" hidden></p>`, 'air');
+}
+export function shareScreen(code: string, saved: boolean): string {
+  return sheet('Share this ghost', `<p>Your friend opens Airplane, then Ghost duel, and scans this or pastes the code.</p><canvas class="qr big" id="qr"></canvas>
+    <textarea id="code" rows="3" readonly aria-label="Challenge code">${esc(code)}</textarea><div class="row">${btn('copy-code', 'Copy code', 'mint')}${saved ? '' : btn('ghost-save', 'Keep in my ghosts', 'lav')}</div>`, 'ghosts');
+}
+export function linkScreen(s: SaveDataV2, o: AirOptions): string {
+  return sheet('Two phones', `<p>Put both phones on the same Wi-Fi, or have one join the other’s hotspot. The internet isn’t needed.</p>${playOptions(s, o)}
+    <div class="row">${btn('host', 'Start a match', 'go')}${btn('join', 'Join a match', 'go sky')}</div><p class="mid">One phone starts, the other joins. The starter’s match settings are used.</p><p class="note" id="err" hidden></p>`, 'air');
+}
+export function signalScreen(title: string, text: string, next: string): string {
+  return sheet(title, `<p>${text}</p><canvas class="qr" id="qr"></canvas><textarea id="code" rows="2" readonly aria-label="Connection code"></textarea>
+    <div class="row">${btn('copy-code', 'Copy code')}${next ? btn(next, 'They’ve scanned it. Next', 'mint') : ''}</div>`, 'link');
+}
+export function scanScreen(title: string, text: string, back: string): string {
+  return sheet(title, `<p>${text}</p><video class="cam" id="cam" muted playsinline></video><p class="note" id="err" hidden></p>
+    <div><b>No camera?</b> Paste the code instead.</div><textarea id="code" rows="2" spellcheck="false" placeholder="Paste it here" aria-label="Code"></textarea><div class="row">${btn('scan-paste', 'Use this code', 'mint')}</div>`, back);
+}
+
+export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keepGoing: number; share: boolean; again: string; }
+export function endScreen(e: EndInfo): string {
+  const r = e.rewards;
+  return `<div class="dim"><section class="sheet" style="max-width:480px" role="dialog" aria-label="${esc(e.title)}"><div class="body" style="padding-top:24px">
+    <h2 class="mid" style="font-size:30px;font-weight:900;line-height:1.1">${esc(e.title)}</h2><p class="big">${e.pct.toFixed(1)}%</p><p class="mid">${esc(e.sub)}</p>
+    ${r ? `<div class="gains"><span class="stat"><i class="gem"></i><b>+${r.ink}</b> Ink</span><span class="stat"><b>+${r.xp}</b> XP</span>${r.trophies ? `<span class="stat"><i class="medal" style="background:#f2b53c"></i><b>${r.trophies > 0 ? '+' : ''}${r.trophies}</b></span>` : ''}</div>
+    <div class="pay">${r.lines.map(([l, n]) => `<span>${l} +${n}</span>`).join('')}</div>` : ''}
+    <div class="row">${btn('again', e.again, 'go', '', 'id="primary"')}</div>
+    <div class="row">${e.keepGoing ? btn('revive', `Keep going (${e.keepGoing} left)`, 'mint') : ''}${e.share ? btn('share', 'Share as a ghost', 'lav') : ''}${btn('quit', 'Menu')}</div></div></section></div>`;
+}
+export const pauseScreen = (note = ''): string => `<div class="dim"><section class="sheet" style="max-width:380px" role="dialog" aria-label="Paused"><div class="body" style="padding-top:24px">
+  <h2 class="mid" style="font-size:30px;font-weight:900">${note || 'Paused'}</h2>${note ? '' : `<div class="row">${btn('resume', 'Keep playing', 'go', '', 'id="primary"')}</div><div class="row">${btn('quit', 'End match')}</div>`}</div></section></div>`;
+
+/** Paints every critter thumbnail on screen. Locked ones become silhouettes. */
+export function paintThumbs(root: HTMLElement, t: number, skin?: string): void {
+  root.querySelectorAll<HTMLCanvasElement>('canvas[data-critter]').forEach((el) => {
+    const c = el.getContext('2d')!, id = el.dataset.critter!;
+    c.clearRect(0, 0, el.width, el.height);
+    c.save(); c.translate(el.width / 2, el.height * 0.56);
+    drawCritter(c, critter(id), el.width * 0.29, { t, turn: 0, blink: false, squash: 0, flip: false, crown: false, tint: skin });
+    c.restore();
+    if (!el.dataset.own) { c.globalCompositeOperation = 'source-in'; c.fillStyle = '#B9ABB6'; c.fillRect(0, 0, el.width, el.height); c.globalCompositeOperation = 'source-over'; }
+  });
+}

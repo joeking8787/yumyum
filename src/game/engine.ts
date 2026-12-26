@@ -1,0 +1,309 @@
+import { CONFIG } from './config';
+import { cutsSelf, cutsTrail, headOn } from './collision';
+import { clampToArena, Grid } from './grid';
+import { BotController, type BotPreset } from './ai';
+import { PI, Prng, TAU, dcos, dequantize, dist, dsin, quantize, wrap, datan2 } from './prng';
+import { ROSTER, PALETTE, shade } from '../render/creatures';
+import type { Entity, GameModeId, GameState, LeagueId, PatternId } from './types';
+
+export const DT = 1 / 60;
+/** Steering is read every 6 ticks (10 Hz) as one byte, live and in replays alike. */
+export const TICKS_PER_SAMPLE = 60 / CONFIG.REPLAY_SAMPLE_HZ;
+export const SHRINK_END_RADIUS = 320;
+export const LEAGUE_IDS: LeagueId[] = ['paper', 'slate', 'bronze', 'silver', 'gold', 'crowned', 'legend'];
+
+export interface ModeInfo { name: string; blurb: string; radius: number; speed: number; grid: number; limit: number; league: LeagueId; }
+const { ARENA_RADIUS_CLASSIC: RC, SPEED_CLASSIC: SC, GRID_SIZE_STANDARD: GS } = CONFIG;
+export const MODES: Record<GameModeId, ModeInfo> = {
+  classic: { name: 'Classic', blurb: 'Claim the whole arena. No clock.', radius: RC, speed: SC, grid: GS, limit: 0, league: 'paper' },
+  blitz: { name: 'Blitz', blurb: '60 speedy seconds. Finish first!', radius: CONFIG.ARENA_RADIUS_BLITZ, speed: CONFIG.SPEED_BLITZ, grid: GS, limit: 60, league: 'slate' },
+  giant: { name: 'Giant Arena', blurb: 'A huge picnic with 12 bots.', radius: CONFIG.ARENA_RADIUS_GIANT, speed: SC, grid: CONFIG.GRID_SIZE_GIANT, limit: 0, league: 'bronze' },
+  shrink: { name: 'Shrinking Zone', blurb: 'The edge creeps in after 30 seconds.', radius: RC, speed: SC, grid: GS, limit: CONFIG.SHRINK_DELAY_SEC + (RC - SHRINK_END_RADIUS) / CONFIG.SHRINK_RATE_PX_PER_SEC, league: 'silver' },
+  crown: { name: 'Crown Hunt', blurb: 'Two minutes. Keep the crown for double Ink.', radius: RC, speed: SC, grid: GS, limit: 120, league: 'gold' },
+};
+
+const E: BotPreset = { tick: 0.35, cap: 260, aggression: 0.15 };
+const N: BotPreset = { tick: 0.18, cap: 380, aggression: 0.40 };
+const H: BotPreset = { tick: 0.09, cap: 520, aggression: 0.70 };
+const L: BotPreset = { ...H, aggression: 0.9 };
+const mix = (...parts: [BotPreset, number][]): BotPreset[] => parts.flatMap(([p, n]) => Array<BotPreset>(n).fill(p));
+const LEAGUE_BOTS: BotPreset[][] = [
+  mix([E, CONFIG.BOT_COUNT_EASY]), mix([E, 4], [N, 3]), mix([N, CONFIG.BOT_COUNT_NORMAL]), mix([N, 10]),
+  mix([N, 7], [H, 4]), mix([H, CONFIG.BOT_COUNT_HARD]), mix([L, 12]),
+];
+export const DIFFICULTY_BOTS = { easy: mix([E, 5]), normal: mix([N, 7]), hard: mix([H, 9]) };
+
+/** The league sits in the seed's last digit, so a challenge code's seed rebuilds the same bots. */
+export const makeSeed = (league: number, random: number): number => Math.floor(random * 4e8) * 10 + league;
+export function botsForSeed(seed: number, mode: GameModeId): BotPreset[] {
+  const bots = LEAGUE_BOTS[Math.min(6, seed % 10)].slice();
+  while (mode === 'giant' && bots.length < 12) bots.push(bots[bots.length - 1]);
+  return bots;
+}
+
+export interface HumanSpec { name: string; creatureId: string; color: string; pattern: PatternId; }
+export interface EngineOptions {
+  mode: GameModeId; seed: number; humans: HumanSpec[]; bots: BotPreset[];
+  /** Humans come back after a rest instead of ending the match. */
+  humanRespawn?: boolean;
+  /** Overrides the mode's clock. 0 means none. */
+  limit?: number;
+}
+export type GameEvent =
+  | { t: 'capture'; id: number; gain: number; x: number; y: number }
+  | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean }
+  | { t: 'crown'; id: number }
+  | { t: 'spawn'; id: number }
+  | { t: 'victory'; id: number }
+  | { t: 'timeup' };
+
+const BOT_NAMES = ['Mochi', 'Pickle', 'Biscuit', 'Noodle', 'Waffles', 'Pudding', 'Sprout', 'Tofu', 'Pesto', 'Peanut', 'Dumpling', 'Nacho',
+  'Olive', 'Crumpet', 'Bagel', 'Kiwi', 'Muffin', 'Radish', 'Taco', 'Truffle', 'Pretzel', 'Clementine', 'Ravioli', 'Gumdrop'];
+
+export class Engine {
+  readonly state: GameState;
+  readonly grid: Grid;
+  readonly rng: Prng;
+  readonly prev: Float64Array;           // last tick's positions, for render interpolation
+  readonly target = new Float64Array(16);
+  readonly crownSec = new Float64Array(16);
+  readonly bots: BotController;
+  readonly speed: number;
+  readonly limit: number;
+  events: GameEvent[] = [];
+  tick = 0;
+  private readonly respawnAt = new Float64Array(16).fill(-1);
+  private wallRadius: number;
+
+  constructor(readonly opts: EngineOptions) {
+    const m = MODES[opts.mode];
+    this.speed = m.speed;
+    this.limit = opts.limit ?? m.limit;
+    this.wallRadius = m.radius;
+    this.grid = new Grid(m.grid, m.radius);
+    this.rng = new Prng(opts.seed);
+    this.bots = new BotController(this);
+    this.state = {
+      phase: 'playing', mode: opts.mode, elapsedSec: 0, entities: [], crownId: null, crownDebounceTimer: 0,
+      arenaRadius: m.radius, totalPlayableCells: this.grid.total,
+    };
+    const colors = PALETTE.filter((c) => !opts.humans.some((h) => h.color === c));
+    const names = BOT_NAMES.slice();
+    const pool = ROSTER.slice(0, 17);
+    const total = opts.humans.length + opts.bots.length;
+    this.prev = new Float64Array((total + 1) * 2);
+    for (let i = 0; i < total; i++) {
+      const human = opts.humans[i] as HumanSpec | undefined, b = i - opts.humans.length;
+      // Draw in a fixed order whatever the humans chose, so cosmetics never change the match.
+      const name = names.splice(this.rng.int(names.length), 1)[0];
+      const critter = pool[this.rng.int(pool.length)];
+      const base = colors[Math.max(0, b) % colors.length];
+      this.state.entities.push({
+        id: i + 1, isPlayer: !!human, playerSlot: human ? (i === 0 ? 1 : 2) : undefined,
+        name: human?.name ?? name, creatureId: human?.creatureId ?? critter.id,
+        color: human?.color ?? (b >= colors.length ? shade(base, -0.13) : base), pattern: human?.pattern ?? critter.pattern,
+        x: 0, y: 0, angle: 0, turnRate: 0, alive: false, trail: [], cellCount: 0, kills: 0,
+        shieldTimer: 0, blinkTimer: 3, squashPhase: 0,
+      });
+    }
+    opts.bots.forEach((p, i) => this.bots.add(opts.humans.length + i + 1, p));
+    for (const e of this.state.entities) this.spawn(e);
+  }
+
+  entity(id: number): Entity { return this.state.entities[id - 1]; }
+  pct(id: number): number { return this.grid.pct(id); }
+  score(e: Entity, pct = this.pct(e.id)): number { return Math.round(pct * 100) + e.kills * CONFIG.KILL_SCORE_BONUS; }
+  isSafe(e: Entity): boolean { return this.grid.owner(e.x, e.y) === e.id; }
+  humans(): Entity[] { return this.state.entities.filter((e) => e.isPlayer); }
+  /** Best territory first, living critters before resting ones. */
+  ranking(): Entity[] {
+    return this.state.entities.slice().sort((a, b) => this.grid.counts[b.id] - this.grid.counts[a.id] || a.id - b.id);
+  }
+
+  /** Steers a human. The byte is what a replay stores. */
+  steer(id: number, byte: number): void { this.target[id] = dequantize(byte); }
+  headingByte(id: number): number { return quantize(this.target[id]); }
+
+  /** Puts a knocked-out human back in (solo "Keep going"). */
+  revive(id: number): boolean {
+    this.state.phase = 'playing';
+    return this.spawn(this.entity(id));
+  }
+
+  /** Hands a human's critter to a bot, for a dropped network player. */
+  convertToBot(id: number, preset: BotPreset): void {
+    this.entity(id).isPlayer = false;
+    this.bots.add(id, preset);
+  }
+
+  private spawn(e: Entity): boolean {
+    const R = this.state.arenaRadius, { grid, rng } = this, room = CONFIG.SPAWN_BASE_RADIUS;
+    let bx = 0, by = 0, best = -1;
+    for (let i = 0; i < 60; i++) {
+      const a = rng.next() * TAU, r = Math.sqrt(rng.next()) * (R - room - 40);
+      const x = dcos(a) * r, y = dsin(a) * r;
+      let free = grid.owner(x, y) === 0;
+      for (let k = 0; k < 8 && free; k++) free = grid.owner(x + dcos(k * TAU / 8) * room, y + dsin(k * TAU / 8) * room) === 0;
+      if (!free) continue;
+      let near = 700, ok = true;
+      for (const o of this.state.entities) {
+        if (!o.alive || o === e) continue;
+        const d = dist(o.x - x, o.y - y);
+        if (o.isPlayer && !e.isPlayer && d < CONFIG.MIN_BOT_SPAWN_DIST_FROM_PLAYER) { ok = false; break; }
+        near = Math.min(near, d);
+      }
+      if (ok && near > best) { best = near; bx = x; by = y; }
+    }
+    // A returning human always gets a home, even when the arena is crowded.
+    if (best < 0) {
+      if (!e.isPlayer) return false;
+      const a = rng.next() * TAU;
+      bx = dcos(a) * R * 0.6; by = dsin(a) * R * 0.6;
+      const c = grid.col(bx), row = grid.col(by), k = Math.ceil(room / grid.cell);
+      for (let y = Math.max(0, row - k); y <= Math.min(grid.n - 1, row + k); y++) for (let x = Math.max(0, c - k); x <= Math.min(grid.n - 1, c + k); x++) {
+        const i = y * grid.n + x;
+        if (grid.cells[i] !== 255 && dist(grid.cx(x) - bx, grid.cx(y) - by) <= room) grid.set(i, 0);
+      }
+    }
+    e.x = bx; e.y = by;
+    // Start facing the middle, on a whole heading byte.
+    e.angle = dequantize(quantize(datan2(-by, -bx) + rng.range(-0.8, 0.8)));
+    this.target[e.id] = e.angle;
+    e.alive = true; e.trail = []; e.turnRate = 0; e.shieldTimer = CONFIG.SPAWN_SHIELD_SEC; e.squashPhase = 1;
+    this.prev[e.id * 2 - 2] = bx; this.prev[e.id * 2 - 1] = by;
+    this.respawnAt[e.id] = -1;
+    grid.disc(e.id, bx, by, room);
+    e.cellCount = grid.counts[e.id];
+    this.bots.reset(e);
+    this.events.push({ t: 'spawn', id: e.id });
+    return true;
+  }
+
+  private eliminate(e: Entity, by: number): void {
+    if (!e.alive) return;
+    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct: this.pct(e.id), crown: this.state.crownId === e.id });
+    e.alive = false; e.trail = [];
+    this.grid.clear(e.id);
+    e.cellCount = 0;
+    if (by && by !== e.id) this.entity(by).kills++;
+    if (!e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + this.rng.range(2, 4);
+    else if (this.opts.humanRespawn) this.respawnAt[e.id] = this.state.elapsedSec + 3;
+  }
+
+  /** Advances the match by one fixed 1/60 s tick. */
+  step(): void {
+    const s = this.state, { grid, prev } = this, es = s.entities;
+    if (s.phase !== 'playing') return;
+    this.tick++; grid.stamp++;
+    s.elapsedSec = this.tick * DT;
+
+    this.bots.update(DT);
+    const inset = CONFIG.HEAD_RADIUS, maxTurn = CONFIG.TURN_RATE_CAP * DT;
+    for (const e of es) {
+      if (!e.alive) continue;
+      const p = e.id * 2 - 2;
+      prev[p] = e.x; prev[p + 1] = e.y;
+      const turn = Math.max(-maxTurn, Math.min(maxTurn, wrap(this.target[e.id] - e.angle)));
+      e.angle = wrap(e.angle + turn);
+      e.turnRate = turn / DT;
+      e.x += dcos(e.angle) * this.speed * DT;
+      e.y += dsin(e.angle) * this.speed * DT;
+      const hx = e.x, hy = e.y;
+      if (clampToArena(e, s.arenaRadius, inset)) {
+        // Slide along the rim at full speed, on whichever side the critter was already leaning.
+        const n = datan2(hy - e.y, hx - e.x), side = wrap(e.angle - n) < 0 ? -1 : 1;
+        e.angle = wrap(n + side * PI / 2);
+        e.x = prev[p] + dcos(e.angle) * this.speed * DT;
+        e.y = prev[p + 1] + dsin(e.angle) * this.speed * DT;
+        clampToArena(e, s.arenaRadius, inset);
+      }
+      e.shieldTimer = Math.max(0, e.shieldTimer - DT);
+      if (!this.isSafe(e)) {
+        if (!e.trail.length) e.trail.push({ x: prev[p], y: prev[p + 1] });
+        const last = e.trail[e.trail.length - 1];
+        if (dist(e.x - last.x, e.y - last.y) >= CONFIG.TRAIL_SAMPLE_SPACING) e.trail.push({ x: e.x, y: e.y });
+      }
+    }
+
+    this.resolveCuts();
+
+    // Captures run in ascending id order, after every cut of this tick.
+    for (const e of es) {
+      if (!e.alive || !e.trail.length || !this.isSafe(e)) continue;
+      e.trail.push({ x: e.x, y: e.y });
+      const gained = grid.capture(e.id, e.trail);
+      e.trail = [];
+      if (!gained) continue;
+      e.squashPhase = 1;
+      this.events.push({ t: 'capture', id: e.id, gain: gained / grid.total * 100, x: e.x, y: e.y });
+      // Someone whose whole home was just swallowed has nowhere to return to.
+      for (const o of es) if (o.alive && o !== e && grid.counts[o.id] === 0) this.eliminate(o, e.id);
+    }
+
+    if (s.mode === 'shrink' && s.elapsedSec > CONFIG.SHRINK_DELAY_SEC) {
+      s.arenaRadius = Math.max(SHRINK_END_RADIUS, MODES.shrink.radius - (s.elapsedSec - CONFIG.SHRINK_DELAY_SEC) * CONFIG.SHRINK_RATE_PX_PER_SEC);
+      if (this.wallRadius - s.arenaRadius >= grid.cell / 2) {
+        this.wallRadius = s.arenaRadius;
+        grid.setRadius(s.arenaRadius);
+        for (const o of es) if (o.alive && grid.counts[o.id] === 0) this.eliminate(o, 0);
+      }
+    }
+    s.totalPlayableCells = grid.total;
+
+    for (const e of es) {
+      e.cellCount = grid.counts[e.id];
+      if (!e.alive && this.respawnAt[e.id] >= 0 && s.elapsedSec >= this.respawnAt[e.id] && !this.spawn(e)) this.respawnAt[e.id] = s.elapsedSec + 1;
+    }
+    this.updateCrown();
+
+    for (const e of es) if (e.alive && e.cellCount === grid.total) {
+      s.phase = 'victory';
+      this.events.push({ t: 'victory', id: e.id });
+      return;
+    }
+    if (this.limit && s.elapsedSec >= this.limit) {
+      s.phase = 'gameover';
+      this.events.push({ t: 'timeup' });
+    }
+  }
+
+  private resolveCuts(): void {
+    const es = this.state.entities.filter((e) => e.alive);
+    const safe = es.map((e) => this.isSafe(e));
+    const guarded = es.map((e, i) => e.shieldTimer > 0 && safe[i]);
+    const out = new Map<Entity, number>();     // victim -> who gets the credit
+    for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
+      const a = es[i], b = es[j];
+      if (guarded[i] || guarded[j] || !headOn(a, b)) continue;
+      const ca = this.grid.counts[a.id], cb = this.grid.counts[b.id];
+      if (ca <= cb && !safe[i]) out.set(a, ca === cb ? 0 : b.id);
+      if (cb <= ca && !safe[j]) out.set(b, ca === cb ? 0 : a.id);
+    }
+    for (let i = 0; i < es.length; i++) {
+      const owner = es[i];
+      if (safe[i] || owner.trail.length < 2) continue;
+      if (cutsSelf(owner) && !out.has(owner)) out.set(owner, owner.id);
+      for (let j = 0; j < es.length; j++) {
+        // A pair close enough to bump heads was settled by the tie-breaker above.
+        if (j === i || guarded[j] || out.has(owner) || headOn(owner, es[j])) continue;
+        if (cutsTrail(es[j], owner)) out.set(owner, es[j].id);
+      }
+    }
+    for (const [victim, by] of out) this.eliminate(victim, by);
+  }
+
+  private updateCrown(): void {
+    const s = this.state;
+    let lead: Entity | null = null;
+    for (const e of s.entities) if (e.alive && e.cellCount > 0 && (!lead || e.cellCount > lead.cellCount)) lead = e;
+    const holder = s.crownId ? this.entity(s.crownId) : null;
+    if (holder?.alive) this.crownSec[holder.id] += DT;
+    if (!lead || lead === holder || (holder?.alive && holder.cellCount === lead.cellCount)) { s.crownDebounceTimer = 0; return; }
+    s.crownDebounceTimer += DT;
+    if (holder?.alive && s.crownDebounceTimer < CONFIG.CROWN_SWAP_DEBOUNCE_SEC) return;
+    s.crownId = lead.id; s.crownDebounceTimer = 0; lead.squashPhase = 1;
+    this.events.push({ t: 'crown', id: lead.id });
+  }
+
+  takeEvents(): GameEvent[] { const e = this.events; this.events = []; return e; }
+}

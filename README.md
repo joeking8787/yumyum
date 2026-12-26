@@ -1,0 +1,27 @@
+# YumYum
+
+An offline territory game in pastel papercraft. Steer a critter out of its turf, draw a ribbon, loop home, and everything inside is yours.
+
+TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no image or sound files apart from the app icons.
+
+    npm install
+    npm run dev       # play while editing
+    npm run build     # type-check and build to dist/
+    npm run preview   # serve dist/ with offline support
+    npm test          # core, saves, ghosts and QR tests
+    node tests/e2e.mjs        # plays the build in Chromium (needs Playwright)
+    node scripts/icons.mjs    # redraws the app icons (needs Playwright)
+
+Every push to `main` is tested, built and deployed to GitHub Pages by `.github/workflows/deploy.yml`.
+
+To put it on a phone, open the site once, then choose Add to Home Screen. After that it needs no network. The camera, offline mode and two-phone play all require HTTPS.
+
+## Rules the spec left open
+
+- **Swallowed home:** a critter whose last turf is taken is knocked out, and whoever closed the loop gets the credit. Otherwise nobody could reach 100%.
+- **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
+- **Winning a match:** a 100% clear, or first place when a timed mode ends.
+- **Two players:** Classic lasts 3 minutes. A knocked-out player returns after 3 seconds, and if both are out together the match ends.
+- **Rim cells:** heads stop 12 px from the wall, so cells beyond that are filled in when you enclose everything next to them.
+- **Steering:** read ten times a second as one byte, live as well as in replays. That is what makes ghosts replay exactly.
+- **Ghost codes:** the league is the last digit of the seed, so a code rebuilds the same bots.
