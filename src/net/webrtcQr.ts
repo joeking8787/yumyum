@@ -33,9 +33,11 @@ export function unpackSdp(text: string, kind: 'offer' | 'answer'): string {
 }
 
 export interface Roster { mode: GameModeId; seed: number; actors: { name: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
+/** Goes up whenever two phones on different builds could no longer share a match. */
+export const NET_VERSION = 2;
 export type Control =
-  | { t: 'hello'; creatureId: string }
-  | { t: 'start'; roster: Roster }
+  | { t: 'hello'; v?: number; creatureId: string }
+  | { t: 'start'; v?: number; roster: Roster }
   | { t: 'over'; reason: string }
   | { t: 'pause'; on: boolean };
 

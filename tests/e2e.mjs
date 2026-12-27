@@ -39,8 +39,9 @@ const tests = {
   async ghost() {
     const p = await open([1100, 720]);
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
-    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.1\./);
+    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.2\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
+    await p.fill('#code', 'YUM.1' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
     await p.fill('#code', code.slice(0, -4)); await p.click('text=Race this code'); assert.ok(await p.isVisible('#err'));
     await p.click('[data-act=ghost-race]'); await p.waitForTimeout(1800); assert.match(await p.textContent('#h-race'), /ghost: \d/); await shot(p, 'race');
     await crash(p); await p.waitForSelector('text=/ghost/i'); const s = await saved(p); assert.equal(s.multiplayer.savedGhosts.length, 1); assert.equal(s.progression.trophies >= 0, true);
@@ -95,6 +96,23 @@ const tests = {
     await b.context().close(); await a.waitForSelector('text=/Looking for your friend/', { timeout: 9000 }); await a.waitForSelector('text=/bot took over/', { timeout: 9000 });
     assert.equal(await a.$('.sheet'), null); const t0 = await a.textContent('#h-clock'); await a.waitForTimeout(1500); assert.notEqual(await a.textContent('#h-clock'), t0, 'match carries on');
   },
+};
+/** A phone on an older build says hello without a version. */
+tests.versions = async () => {
+  const [a, b] = await Promise.all([open([420, 800]), open([420, 800])]);
+  await b.evaluate(() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (d) { send.call(this, typeof d === 'string' ? d.replace(/"v":\d+,/, '') : d); }; });
+  for (const p of [a, b]) { await p.click('text=Airplane'); await p.click('[data-v=link]'); }
+  await a.click('[data-act=host]'); await a.waitForFunction(() => document.querySelector('#code')?.value); const offer = await a.inputValue('#code');
+  await b.click('[data-act=join]'); await b.fill('#code', offer); await b.click('text=Use this code'); await b.waitForSelector('text=Show your code'); const answer = await b.inputValue('#code');
+  await a.click('[data-act=host-scan]'); await a.fill('#code', answer); await a.click('text=Use this code');
+  await a.waitForSelector('text=/different versions of YumYum/'); assert.ok(await a.isVisible('[data-act=host]'));
+};
+/** Ghosts kept from before the rules changed stay listed, but can't be raced. */
+tests.oldghost = async () => {
+  const p = await open([420, 800], {}, JSON.stringify({ version: 2, multiplayer: { savedGhosts: [{ id: '1', name: 'Bunny', pct: 12, bytes: 'YUM.1.abc' }] } }));
+  await p.click('text=Airplane'); await p.click('[data-v=ghosts]'); await p.waitForSelector('text=Made in an older version');
+  assert.equal(await p.$('[data-act=ghost-race]'), null); assert.equal(await p.$('[data-act=ghost-share]'), null);
+  await p.click('[data-act=ghost-scan]'); await p.fill('#code', 'YUM.1.abc'); await p.click('text=Use this code'); assert.match(await p.textContent('#err'), /older version/);
 };
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */

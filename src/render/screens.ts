@@ -2,6 +2,7 @@ import { LEAGUE_IDS, MODES } from '../game/engine';
 import type { GameModeId, SaveDataV2 } from '../game/types';
 import { LEAGUES, leagueFor, prestige, xpToNext, type Rewards } from '../meta/progression';
 import { clockFrozen, questInfo } from '../meta/quests';
+import { isOldChallenge } from '../ghosts/replay';
 import { ACHIEVEMENTS, THEMES } from '../meta/unlocks';
 import { ROSTER, critter, drawCritter } from './creatures';
 import { esc } from './hud';
@@ -105,7 +106,7 @@ export function duoScreen(s: SaveDataV2, o: AirOptions): string {
 }
 export function ghostScreen(s: SaveDataV2): string {
   return sheet('Ghost duel', `<p>Finish a match from the main menu, then choose <b>Share as a ghost</b>. A friend can race it on their own device.</p>
-    ${s.multiplayer.savedGhosts.map((g, i) => `<div class="quest"><div class="line"><div><b>${esc(g.name)}</b><small>${g.pct.toFixed(1)}% of the arena</small></div>${btn('ghost-share', 'Share', '', String(i))}${btn('ghost-race', 'Race', 'mint', String(i))}</div></div>`).join('') || '<p class="note">No saved ghosts yet.</p>'}
+    ${s.multiplayer.savedGhosts.map((g, i) => `<div class="quest"><div class="line"><div><b>${esc(g.name)}</b><small>${isOldChallenge(g.bytes) ? 'Made in an older version' : `${g.pct.toFixed(1)}% of the arena`}</small></div>${isOldChallenge(g.bytes) ? '' : btn('ghost-share', 'Share', '', String(i)) + btn('ghost-race', 'Race', 'mint', String(i))}</div></div>`).join('') || '<p class="note">No saved ghosts yet.</p>'}
     <div><b>Got a challenge code?</b></div><textarea id="code" rows="3" spellcheck="false" placeholder="Paste it here" aria-label="Challenge code"></textarea>
     <div class="row">${btn('ghost-code', 'Race this code', 'mint')}${btn('ghost-scan', 'Scan a QR code', 'sky')}</div><p class="note" id="err" hidden></p>`, 'air');
 }
