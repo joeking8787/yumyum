@@ -1,4 +1,6 @@
 import type { PatternId } from '../game/types';
+import type { OutfitId } from '../meta/outfits';
+import { drawOutfit } from './outfits';
 
 /** Nine player pastels: peach, mint, lavender, sky, buttercream, berry, coral, sage, periwinkle. */
 export const PALETTE = ['#FFC4A3', '#A8E6CF', '#D4BBF9', '#9CD6FF', '#FFF0A5', '#FFA8C5', '#FF9E91', '#B8D8BA', '#B2C2FF'] as const;
@@ -108,7 +110,7 @@ function lit(color: string, k: number): string {
   return v;
 }
 
-export interface Pose { t: number; turn: number; blink: boolean; squash: number; flip: boolean; crown: boolean; tint?: string; alpha?: number; /** Fixed swing, instead of one worked out from t and turn. */ wig?: number; }
+export interface Pose { t: number; turn: number; blink: boolean; squash: number; flip: boolean; crown: boolean; tint?: string; alpha?: number; outfit?: OutfitId; /** Fixed swing, instead of one worked out from t and turn. */ wig?: number; }
 
 const SUN_X = -0.651, SUN_Y = -0.759;
 const pts = new Float64Array(12 * 6);
@@ -124,7 +126,7 @@ export class SpriteCache {
   /** `px` is device pixels per world unit. */
   draw(ctx: CanvasRenderingContext2D, c: Critter, r: number, p: Pose, px: number): void {
     const wig = Math.round(swing(p.t, p.turn) / 0.03), scale = Math.ceil(px * 4) / 4, half = r * 2.1;
-    const key = `${c.id}${p.tint}${p.flip ? 1 : 0}${p.blink ? 1 : 0}${p.crown ? 1 : 0}${wig}/${scale}`;
+    const key = `${c.id}${p.tint}${p.flip ? 1 : 0}${p.blink ? 1 : 0}${p.crown ? 'crown' : p.outfit ?? ''}${wig}/${scale}`;
     let el = this.map.get(key);
     if (!el) {
       if (this.map.size > 700) this.map.clear();
@@ -200,9 +202,11 @@ export function drawCritter(ctx: CanvasRenderingContext2D, c: Critter, r: number
     for (const s of [-1, 1]) for (const d of [0.02, 0.14]) { ctx.moveTo(s * 0.55, 0.28 + d * 0.6); ctx.lineTo(s * 1.02, 0.2 + d * 1.6); }
     ctx.stroke();
   }
+  if (p.outfit && !p.crown) { ctx.save(); ctx.translate(0, -0.82); drawOutfit(ctx, p.outfit); ctx.restore(); }
   for (const s of [-1, 1]) {
     const x = s * ex + 0.05, h = p.blink ? 0.15 : 1.12;
-    if (c.id === 'owl' || c.id === 'frog') { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, ey, er * 1.3, 0, 7); ctx.fill(); }
+    // High-set eyes overlap a hat, so they get a white ring to stand out.
+    if (c.id === 'owl' || c.id === 'frog' || (ey < -0.4 && p.outfit && !p.crown)) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, ey, er * 1.3, 0, 7); ctx.fill(); }
     ctx.fillStyle = '#3B2D42'; ctx.beginPath(); ctx.ellipse(x, ey, er, er * h, 0, 0, 7); ctx.fill();
     if (!p.blink) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - er * 0.3 * dir, ey - er * 0.4, er * 0.38, 0, 7); ctx.fill(); }
   }

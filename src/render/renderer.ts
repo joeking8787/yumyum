@@ -2,6 +2,7 @@ import { CONFIG } from '../game/config';
 import type { Engine } from '../game/engine';
 import { Prng, TAU } from '../game/prng';
 import type { Entity, PatternId, Vec2 } from '../game/types';
+import type { OutfitId } from '../meta/outfits';
 import { PALETTE, SpriteCache, critter, shade, type FxShape, type TrailStyle } from './creatures';
 import { facetTile, grainTile, patternTile, traceRegion } from './textures';
 
@@ -68,7 +69,7 @@ export class Renderer {
   names = true;
   calm = false;             // reduced motion
   /** Trail and burst style by entity id; anything missing uses the critter's own. */
-  styles = new Map<number, { trail: TrailStyle; fx: FxShape }>();
+  styles = new Map<number, { trail: TrailStyle; fx: FxShape; outfit?: OutfitId }>();
   private dpr = 1;
   private readonly facet: CanvasPattern;
   private readonly grain: CanvasPattern;
@@ -318,6 +319,7 @@ export class Renderer {
     this.sprites.draw(c, cr, R, {
       t: this.calm ? 0 : this.time + e.id, turn: e.turnRate, blink: this.blink[e.id] < 0, squash: spring,
       flip: this.face[e.id] < 0, crown: fade === 1 && eng.state.crownId === e.id, tint: e.color, alpha: fade,
+      outfit: fade === 1 ? this.styles.get(e.id)?.outfit : undefined, // A ghost shares the player's id.
     }, zoom * this.dpr);
     c.restore();
     if (this.names && (fade < 1 || !e.isPlayer || eng.humans().length > 1)) {

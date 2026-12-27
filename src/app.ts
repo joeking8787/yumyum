@@ -11,6 +11,7 @@ import { buy, checkUnlocks } from './meta/unlocks';
 import { drawQr, encodeQr } from './net/qr';
 import { Scanner } from './net/scanner';
 import { GuestLink, HostLink, NET_VERSION, Peer, type Control, type Roster } from './net/webrtcQr';
+import type { OutfitId } from './meta/outfits';
 import { PALETTE, ROSTER, critter, drawCritter, type FxShape, type TrailStyle } from './render/creatures';
 import { $, Hud, Toasts } from './render/hud';
 import { Camera, Renderer, type View } from './render/renderer';
@@ -234,12 +235,17 @@ export class App {
     return { name: name ?? c.name, creatureId: c.id, color, pattern: c.pattern };
   }
 
+  private outfit(): OutfitId | undefined {
+    const id = this.save.selected.outfit;
+    return id === 'none' ? undefined : id as OutfitId;
+  }
+
   private session(kind: Kind, eng: Engine, extra: Partial<Session> = {}): Session {
     this.r.clearFx(); this.acc = 0; this.paused = false; this.input.reset(); this.input.two = kind === '2p';
     this.r.styles.clear();
     if (kind !== 'attract') {
       const c = critter(this.save.activeCreatureId), sel = this.save.selected;
-      this.r.styles.set(extra.me ?? 1, { trail: sel.trail === 'auto' ? c.trail : sel.trail as TrailStyle, fx: sel.fx === 'auto' ? c.fx : sel.fx as FxShape });
+      this.r.styles.set(extra.me ?? 1, { trail: sel.trail === 'auto' ? c.trail : sel.trail as TrailStyle, fx: sel.fx === 'auto' ? c.fx : sel.fx as FxShape, outfit: this.outfit() });
     }
     return {
       kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
@@ -406,7 +412,9 @@ export class App {
     if (hero) {
       const c = hero.getContext('2d')!, l = this.look();
       c.clearRect(0, 0, 340, 340); c.save(); c.translate(170, 196 + Math.sin(this.time * 2.4) * 5);
-      drawCritter(c, critter(l.creatureId), 100, { t: this.time * 0.6, turn: Math.sin(this.time * 1.3), blink: this.time % 3.4 < 0.11, squash: 0, flip: false, crown: this.save.progression.league === 'crowned' || this.save.progression.league === 'legend', tint: l.color });
+      drawCritter(c, critter(l.creatureId), 100, { t: this.time * 0.6, turn: Math.sin(this.time * 1.3), blink: this.time % 3.4 < 0.11, squash: 0, flip: false, tint: l.color, outfit: this.outfit(),
+        // The league crown shows only when no outfit is chosen, or a top player would never see theirs here.
+        crown: !this.outfit() && ['crowned', 'legend'].includes(this.save.progression.league) });
       c.restore();
     }
   }
