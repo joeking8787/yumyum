@@ -33,7 +33,7 @@ const tests = {
     await p.click('text=Keep going'); await p.waitForTimeout(400); assert.equal(await p.$('.sheet'), null);
     await crash(p); await p.waitForSelector('text=Keep going (1 left)'); assert.equal(await p.$('text=Share as a ghost'), null);
     await p.click('text=Menu'); await p.waitForSelector('.menu');
-    const s = await saved(p); assert.equal(s.gamesPlayed, 1); assert.ok(s.progression.ink >= 50); assert.equal(s.streak.currentDays, 1);
+    const s = await saved(p); assert.equal(s.gamesPlayed, 1); assert.ok(s.progression.ink >= 50); assert.equal(s.streak.currentDays, 1); assert.ok(s.feats.pct > 0, 'feats recorded from a real match');
     await p.click('text=Quests'); await shot(p, 'quests');
   },
   async ghost() {
@@ -113,6 +113,22 @@ tests.oldghost = async () => {
   await p.click('text=Airplane'); await p.click('[data-v=ghosts]'); await p.waitForSelector('text=Made in an older version');
   assert.equal(await p.$('[data-act=ghost-race]'), null); assert.equal(await p.$('[data-act=ghost-share]'), null);
   await p.click('[data-act=ghost-scan]'); await p.fill('#code', 'YUM.1.abc'); await p.click('text=Use this code'); assert.match(await p.textContent('#err'), /older version/);
+};
+/** Outfits can be worn once earned, and locked styles say how to get them. */
+tests.outfits = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, highScorePct: 12, feats: { boops: 7 } }));
+  await p.click('text=Stickers'); await p.click('[data-v=style]'); assert.ok(await p.isVisible('#look'));
+  const pixels = () => p.evaluate(() => document.querySelector('#look').toDataURL());
+  await p.waitForTimeout(100); const viking = p.locator('[data-v="outfit:viking"]');
+  assert.ok(await viking.isDisabled()); assert.match(await viking.textContent(), /Boop 10 critters in one match.*7 of 10/);
+  assert.match(await p.textContent('[data-v="outfit:flower"]'), /12\.0% of 25%/);
+  const zigzag = p.locator('[data-v="trail:zigzag"]'); assert.ok(await zigzag.isDisabled()); assert.match(await zigzag.textContent(), /Fox/);
+  assert.match(await p.textContent('[data-v="trail:rainbow"]'), /\?\?\?/); await shot(p, 'style-tall');
+  await p.click('[data-v="outfit:acorn"]'); assert.equal((await saved(p)).selected.outfit, 'acorn');
+  await p.waitForTimeout(100); assert.ok((await pixels()).length > 5000);
+  await p.locator('.opts').last().scrollIntoViewIfNeeded(); await p.waitForTimeout(100); assert.ok(await p.evaluate(() => { const r = document.querySelector('#look').getBoundingClientRect(), b = document.querySelector('.body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom; }), 'preview stays in view'); await shot(p, 'style-scrolled');
+  await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(200); await shot(p, 'style-wide');
+  await p.click('.sheet >> text=Back'); await p.waitForTimeout(200); await shot(p, 'menu-outfit'); await p.click('text=Play'); await p.waitForTimeout(900); await shot(p, 'play-outfit');
 };
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */

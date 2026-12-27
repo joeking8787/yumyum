@@ -3,7 +3,7 @@ import type { Engine } from '../game/engine';
 import { Prng, TAU } from '../game/prng';
 import type { Entity, PatternId, Vec2 } from '../game/types';
 import type { OutfitId } from '../meta/outfits';
-import { PALETTE, SpriteCache, critter, shade, type FxShape, type TrailStyle } from './creatures';
+import { PALETTE, SpriteCache, critter, drawCritter, shade, type FxShape, type TrailStyle } from './creatures';
 import { facetTile, grainTile, patternTile, traceRegion } from './textures';
 
 type Ctx = CanvasRenderingContext2D;
@@ -60,6 +60,60 @@ function shapePath(c: Ctx, s: FxShape, r: number): void {
 }
 
 const boostColor = (b: number): string => (b < 1 / 3 ? '#FFFFFF' : b < 2 / 3 ? '#FFD257' : '#FF7FB0');
+
+/** Draws a ribbon along the current path. */
+export function strokeRibbon(c: Ctx, style: TrailStyle, color: string): void {
+  const base = c.globalAlpha;
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  const s = (w: number, col: string, a = 1, dash?: number[], off = 0): void => {
+    c.globalAlpha = base * a; c.lineWidth = w; c.strokeStyle = col; c.setLineDash(dash ?? []); c.lineDashOffset = off; c.stroke();
+  };
+  if (style === 'glow') s(22, color, 0.35);
+  s(14, shade(color, -0.28)); s(10, color);
+  if (style === 'stitch') s(2, '#fff', 0.95, [6, 6]);
+  else if (style === 'dash') s(4, '#fff', 0.8, [12, 12]);
+  else if (style === 'puffs') s(8, '#fff', 0.65, [0.1, 17]);
+  else if (style === 'dots' || style === 'glow') s(4.5, '#fff', 0.9, [0.1, 12]);
+  else {
+    c.lineCap = 'butt';
+    if (style === 'washi') s(10, '#fff', 0.5, [7, 7]);
+    else if (style === 'ticks') s(6, shade(color, -0.35), 0.7, [3, 10]);
+    else if (style === 'zigzag') { s(5, '#fff', 0.8, [6, 12]); s(10, shade(color, -0.2), 0.7, [3, 15], -8); }
+    else PALETTE.slice(3, 7).forEach((col, i) => s(style === 'rainbow' ? 10 : 5, col, 1, style === 'rainbow' ? [12, 36] : [5, 35], -i * (style === 'rainbow' ? 12 : 10)));
+  }
+  c.setLineDash([]); c.globalAlpha = base;
+}
+
+export interface Look { creatureId: string; color: string; pattern: PatternId; trail: TrailStyle; fx: FxShape; outfit?: OutfitId; }
+let lookFacet: HTMLCanvasElement | undefined;
+const lookTiles = new Map<PatternId, HTMLCanvasElement | null>();
+
+/** The Style tab's preview: the critter on its own turf, with its ribbon behind it and its burst above. */
+export function drawLook(c: Ctx, w: number, h: number, look: Look, time: number): void {
+  const x = w * 0.4, y = h * 0.57, R = h * 0.24;
+  c.clearRect(0, 0, w, h);
+  c.beginPath(); c.moveTo(x, y);
+  c.bezierCurveTo(w * 0.62, h * 1.02, w * 0.68, h * 0.3, w * 0.97, h * 0.62);
+  c.save(); c.lineWidth = 1; // The ribbon is drawn at twice match size, like the critter.
+  c.setTransform(c.getTransform().scale(2)); strokeRibbon(c, look.trail, look.color); c.restore();
+  const turf = (dy: number): void => { c.beginPath(); c.ellipse(x, y + R * 0.72 + dy, w * 0.27, h * 0.21, 0, 0, 7); };
+  turf(9); c.fillStyle = shade(look.color, -0.24); c.fill();
+  turf(0); c.fillStyle = look.color; c.fill();
+  c.fillStyle = c.createPattern(lookFacet ??= facetTile(), 'repeat')!; c.fill();
+  if (!lookTiles.has(look.pattern)) lookTiles.set(look.pattern, patternTile(look.pattern));
+  const tile = lookTiles.get(look.pattern);
+  // Stronger than in a match, so the choice is easy to see.
+  if (tile) { c.save(); c.globalAlpha = 0.22; c.fillStyle = c.createPattern(tile, 'repeat')!; c.fill(); c.restore(); }
+  c.lineWidth = 3.5; c.strokeStyle = shade(look.color, -0.24); c.stroke();
+  c.fillStyle = 'rgba(90,70,96,.2)'; c.beginPath(); c.ellipse(x, y + R * 0.95, R * 0.95, R * 0.35, 0, 0, 7); c.fill();
+  [[0.08, 0.36, 15], [0.17, 0.14, 20], [0.66, 0.2, 18]].forEach(([u, v, size], i) => {
+    c.save(); c.translate(w * u, h * v + Math.sin(time * 2 + i * 2) * 5); c.rotate(Math.sin(time * 1.4 + i) * 0.25);
+    shapePath(c, look.fx, size); c.fillStyle = look.color; c.fill(); c.strokeStyle = shade(look.color, -0.24); c.lineWidth = 2.5; c.stroke(); c.restore();
+  });
+  c.save(); c.translate(x, y + Math.sin(time * 2.4) * 3);
+  drawCritter(c, critter(look.creatureId), R, { t: time * 0.6, turn: 0, blink: time % 3.4 > 3.29, squash: 0, flip: false, crown: false, tint: look.color, outfit: look.outfit });
+  c.restore();
+}
 
 export class Renderer {
   readonly ctx: Ctx;
@@ -273,30 +327,12 @@ export class Renderer {
   }
 
   private ribbon(e: Entity, eng: Engine, alpha: number): void {
-    const c = this.ctx, t = e.trail, h = this.pos(e, eng, alpha), base = c.globalAlpha;
+    const c = this.ctx, t = e.trail, h = this.pos(e, eng, alpha);
     if (!t.length) return;
     c.beginPath(); c.moveTo(t[0].x, t[0].y);
     for (let i = 1; i < t.length - 1; i++) c.quadraticCurveTo(t[i].x, t[i].y, (t[i].x + t[i + 1].x) / 2, (t[i].y + t[i + 1].y) / 2);
     c.lineTo(h.x, h.y);
-    c.lineJoin = 'round'; c.lineCap = 'round';
-    const s = (w: number, col: string, a = 1, dash?: number[], off = 0): void => {
-      c.globalAlpha = base * a; c.lineWidth = w; c.strokeStyle = col; c.setLineDash(dash ?? []); c.lineDashOffset = off; c.stroke();
-    };
-    const style = this.styles.get(e.id)?.trail ?? critter(e.creatureId).trail;
-    if (style === 'glow') s(22, e.color, 0.35);
-    s(14, shade(e.color, -0.28)); s(10, e.color);
-    if (style === 'stitch') s(2, '#fff', 0.95, [6, 6]);
-    else if (style === 'dash') s(4, '#fff', 0.8, [12, 12]);
-    else if (style === 'puffs') s(8, '#fff', 0.65, [0.1, 17]);
-    else if (style === 'dots' || style === 'glow') s(4.5, '#fff', 0.9, [0.1, 12]);
-    else {
-      c.lineCap = 'butt';
-      if (style === 'washi') s(10, '#fff', 0.5, [7, 7]);
-      else if (style === 'ticks') s(6, shade(e.color, -0.35), 0.7, [3, 10]);
-      else if (style === 'zigzag') { s(5, '#fff', 0.8, [6, 12]); s(10, shade(e.color, -0.2), 0.7, [3, 15], -8); }
-      else PALETTE.slice(3, 7).forEach((col, i) => s(style === 'rainbow' ? 10 : 5, col, 1, style === 'rainbow' ? [12, 36] : [5, 35], -i * (style === 'rainbow' ? 12 : 10)));
-    }
-    c.setLineDash([]); c.globalAlpha = base;
+    strokeRibbon(c, this.styles.get(e.id)?.trail ?? critter(e.creatureId).trail, e.color);
   }
 
   private actor(e: Entity, eng: Engine, alpha: number, zoom: number, fade = 1): void {

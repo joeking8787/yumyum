@@ -23,6 +23,7 @@ To put it on a phone, open the site once, then choose Add to Home Screen. After 
 - **Winning land:** boop a critter and you keep the half of its turf nearest you. The rest is freed. Nobody gains land from a self-hit, an exact tie, the shrinking wall, or two critters booping each other at once.
 - **Edge boost:** ride the arena's edge for a second and you start to speed up, to 30% faster after three. Leave the edge and it fades over two seconds.
 - **Last one standing:** in Shrinking Zone, one critter can own the whole arena before the clock runs out. That counts as a full clear.
+- **Outfits:** headwear earned by a feat in one match from the main menu. It changes nothing but looks, and a friend on another phone sees the critter without it. The crown replaces it while worn.
 - **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
 - **Winning a match:** a 100% clear, or first place when a timed mode ends.
 - **Two players:** Classic lasts 3 minutes. A knocked-out player returns after 3 seconds, and if both are out together the match ends.

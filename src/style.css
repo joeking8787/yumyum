@@ -75,6 +75,15 @@ button { cursor: pointer; touch-action: manipulation; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .dot { width: 44px; height: 44px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--line); padding: 0; }
 .dot[aria-pressed=true] { box-shadow: 0 0 0 3px var(--ink); }
+.chip.shut { box-shadow: none; text-align: left; } .chip.shut small + small { color: var(--ink); }
+.dab { display: block; width: 100%; min-width: 34px; height: 14px; border-radius: 7px; background: var(--c); }
+/* The preview stays put while the choices scroll. */
+#look { position: sticky; top: -6px; z-index: 1; display: block; width: 100%; max-height: 190px; object-fit: contain; background: var(--paper); border-bottom: 2px solid var(--line); }
+.picks { display: grid; gap: 16px; padding-top: 14px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .try { display: grid; grid-template-columns: 2fr 3fr; gap: 18px; align-items: start; }
+  #look { top: 0; border: 0; } .picks { padding-top: 0; }
+}
 .switch { width: 60px; height: 34px; border-radius: 20px; border: 0; background: #d9cfd6; position: relative; flex: none; padding: 0; }
 .switch::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #fff; top: 4px; left: 4px; transition: left .12s; }
 .switch[aria-checked=true] { background: #5fbf97; } .switch[aria-checked=true]::after { left: 30px; }

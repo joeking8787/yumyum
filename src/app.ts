@@ -14,7 +14,7 @@ import { GuestLink, HostLink, NET_VERSION, Peer, type Control, type Roster } fro
 import type { OutfitId } from './meta/outfits';
 import { PALETTE, ROSTER, critter, drawCritter, type FxShape, type TrailStyle } from './render/creatures';
 import { $, Hud, Toasts } from './render/hud';
-import { Camera, Renderer, type View } from './render/renderer';
+import { Camera, Renderer, drawLook, type View } from './render/renderer';
 import * as S from './render/screens';
 import { getStore, loadSave, migrateSave, writeSave } from './storage/save';
 
@@ -235,17 +235,17 @@ export class App {
     return { name: name ?? c.name, creatureId: c.id, color, pattern: c.pattern };
   }
 
-  private outfit(): OutfitId | undefined {
-    const id = this.save.selected.outfit;
-    return id === 'none' ? undefined : id as OutfitId;
+  /** The parts of the player's look that only this device draws. */
+  private styles(): { trail: TrailStyle; fx: FxShape; outfit?: OutfitId } {
+    const c = critter(this.save.activeCreatureId), sel = this.save.selected;
+    return { trail: sel.trail === 'auto' ? c.trail : sel.trail as TrailStyle, fx: sel.fx === 'auto' ? c.fx : sel.fx as FxShape, outfit: sel.outfit === 'none' ? undefined : sel.outfit as OutfitId };
   }
 
   private session(kind: Kind, eng: Engine, extra: Partial<Session> = {}): Session {
     this.r.clearFx(); this.acc = 0; this.paused = false; this.input.reset(); this.input.two = kind === '2p';
     this.r.styles.clear();
     if (kind !== 'attract') {
-      const c = critter(this.save.activeCreatureId), sel = this.save.selected;
-      this.r.styles.set(extra.me ?? 1, { trail: sel.trail === 'auto' ? c.trail : sel.trail as TrailStyle, fx: sel.fx === 'auto' ? c.fx : sel.fx as FxShape, outfit: this.outfit() });
+      this.r.styles.set(extra.me ?? 1, this.styles());
     }
     return {
       kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
@@ -408,13 +408,15 @@ export class App {
       const sticks = this.screen ? [] : cur.kind === '2p' ? [this.input.dual.sticks[1], this.input.dual.sticks[2]] : [this.input.stick];
       this.hud.update(cur.eng, dt, sticks, race);
     }
+    const look = document.getElementById('look') as HTMLCanvasElement | null;
+    if (look) drawLook(look.getContext('2d')!, look.width, look.height, { ...this.look(), ...this.styles() }, this.r.calm ? 0 : this.time);
     const hero = document.getElementById('hero') as HTMLCanvasElement | null;
     if (hero) {
-      const c = hero.getContext('2d')!, l = this.look();
+      const c = hero.getContext('2d')!, l = this.look(), { outfit } = this.styles();
       c.clearRect(0, 0, 340, 340); c.save(); c.translate(170, 196 + Math.sin(this.time * 2.4) * 5);
-      drawCritter(c, critter(l.creatureId), 100, { t: this.time * 0.6, turn: Math.sin(this.time * 1.3), blink: this.time % 3.4 < 0.11, squash: 0, flip: false, tint: l.color, outfit: this.outfit(),
+      drawCritter(c, critter(l.creatureId), 100, { t: this.time * 0.6, turn: Math.sin(this.time * 1.3), blink: this.time % 3.4 < 0.11, squash: 0, flip: false, tint: l.color, outfit,
         // The league crown shows only when no outfit is chosen, or a top player would never see theirs here.
-        crown: !this.outfit() && ['crowned', 'legend'].includes(this.save.progression.league) });
+        crown: !outfit && ['crowned', 'legend'].includes(this.save.progression.league) });
       c.restore();
     }
   }
