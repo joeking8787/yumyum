@@ -1,6 +1,6 @@
 # YumYum: Paper.io 2 mechanics and keys
 
-**Status:** Sections 1 to 3 approved 27 December 2026. Section 4 (keys) awaits approval.
+**Status:** Approved 27 December 2026.
 
 ## Intent
 
@@ -30,7 +30,7 @@ For keys:
 
 | Approach | Trade-off |
 |---|---|
-| **Choose from a Key Cabinet (recommended)** | Players see every reward and price and save up for a favourite. Less surprise. |
+| **Choose from a Key Cabinet (chosen)** | Players see every reward and price and save up for a favourite. Less surprise. |
 | Three keys open a mystery chest | More surprise, but adds duplicates and luck, and conflicts with "no random chests". |
 
 ## Research
