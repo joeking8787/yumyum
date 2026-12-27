@@ -482,7 +482,8 @@ export class App {
         r.burst(ev.x, ev.y, e.color, r.fxOf(e), 26);
         if (ev.land > 0) r.flashTurf(ev.by);
         const near = Math.hypot(ev.x - s.cams[0].x, ev.y - s.cams[0].y) < 700;
-        if (near) r.pop(mine(ev.by) ? (ev.land >= 0.05 ? `Booped! +${ev.land.toFixed(1)}% land` : 'Booped! +250') : 'Poof!', ev.x, ev.y - 26, mine(ev.by) ? '#C2417A' : '#5A4660', mine(ev.by) ? 28 : 20);
+        const won = mine(ev.by) && ev.by !== ev.id;      // hitting your own ribbon earns nothing
+        if (near) r.pop(won ? (ev.land >= 0.05 ? `Booped! +${ev.land.toFixed(1)}% land` : 'Booped! +250') : 'Poof!', ev.x, ev.y - 26, won ? '#C2417A' : '#5A4660', won ? 28 : 20);
         if (live && (mine(ev.id) || mine(ev.by) || near)) this.sfx.boop(mine(ev.id));
         if (mine(ev.id)) { r.bump(); this.knockedOut(ev.id, ev.pct, ev.crown); }
       } else if (ev.t === 'crown') { if (mine(ev.id)) { this.sfx.crown(); r.pop('Crown!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#B9811B', 26); } }

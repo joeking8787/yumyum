@@ -108,11 +108,15 @@ export class Grid {
     for (let i = 0; i < this.cells.length; i++) if (this.cells[i] === id) this.set(i, 0);
   }
 
-  /** Hands every cell of `from` to `to`. Returns how many moved. */
-  transfer(from: number, to: number): number {
-    const moved = this.counts[from];
-    if (moved) for (let i = 0; i < this.cells.length; i++) if (this.cells[i] === from) this.set(i, to);
-    return moved;
+  /** Hands `to` the `share` of `from`'s cells nearest (x, y) and frees the rest. Returns how many moved. */
+  transfer(from: number, to: number, share: number, x: number, y: number): number {
+    const { n, cells } = this, gx = this.col(x), gy = this.col(y), own: number[] = [];
+    for (let i = 0; i < cells.length; i++) if (cells[i] === from) own.push(i);
+    const far = (i: number): number => (i % n - gx) ** 2 + (((i / n) | 0) - gy) ** 2;
+    if (share < 1) own.sort((a, b) => far(a) - far(b) || a - b);
+    const won = Math.ceil(own.length * share);
+    own.forEach((i, k) => this.set(i, k < won ? to : 0));
+    return won;
   }
 
   /**

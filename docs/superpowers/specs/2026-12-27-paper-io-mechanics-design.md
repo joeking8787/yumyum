@@ -36,13 +36,13 @@ For keys:
 ## Research
 
 - Paper.io 2's release notes describe speed that builds along the map edge, a boosted launch from it, and sparks that change colour. No numbers are published.
-- Sources conflict on a loser's land and lean towards it going neutral. The owner chose to give it to the winner.
+- Sources conflict on a loser's land and lean towards it going neutral. The owner chose to give it to the winner; section 1 says how much.
 - Paper.io 2 ties many skins to single-match feats. Its notes also mention bonus chests that unlock characters.
 - No source was found for map keys in Paper.io 2. Section 4 is an original design.
 
 ## 1. Knockouts win land
 
-- Cutting a ribbon or winning a head-on bump gives the winner all of the loser's turf, wherever it is.
+- Cutting a ribbon or winning a head-on bump gives the winner the half of the loser's turf nearest to them. The other half goes neutral.
 - Turf goes neutral after a self-hit, an exact head-on tie or a knockout by the shrinking wall.
 - Turf also goes neutral if the winner is knocked out in the same tick. Collect all of a tick's knockouts before moving any land, so order never matters.
 - If the winner is standing on land they just won, their open loop closes in that same tick.
@@ -50,6 +50,8 @@ For keys:
 - The 250-point bonus stays. Applies to humans and bots in every mode.
 
 **Balance check:** run the same 60 seeded bot-only Classic matches for 120 seconds, across all leagues, with the old and new rules. If the leader's average share rises by more than half, transfer only the half of the turf nearest the winner and tell the owner.
+
+**Result:** giving all the land raised the leader's average share from 13.5% to 33.3% (2.46 times), so the half rule applies. It gives 18.3% (1.35 times). Rerun with `node scripts/balance.mjs`.
 
 ## 2. Edge speed boost
 

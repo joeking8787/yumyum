@@ -85,13 +85,15 @@ test('head-on: bigger turf survives, exact tie knocks out both', () => {
   e = duel(); e.grid.clear(1); e.grid.disc(1, -600, 0, 100); if (e.grid.counts[1] !== e.grid.counts[2]) return assert.fail('setup');
   for (let i = 0; i < 10; i++) e.step(); assert.ok(!e.entity(1).alive && !e.entity(2).alive);
 });
-test('cutting a trail wins all the turf', () => {
-  const e = duel(), [a, b] = e.humans(), sum = e.grid.counts[1] + e.grid.counts[2], won = e.pct(2);
+test('cutting a trail wins the nearest half of the turf', () => {
+  const e = duel(), [a, b] = e.humans(), half = Math.ceil(e.grid.counts[2] / 2), sum = e.grid.counts[1] + half, won = half / e.grid.total * 100;
   a.x = 0; a.y = -60; a.angle = Math.PI / 2; e.target[1] = a.angle; b.x = -200; b.y = 0; b.trail = path([[600, 0], [-200, 0]]);
   for (let i = 0; i < 20; i++) e.step();
   assert.ok(a.alive && !b.alive); assert.equal(e.grid.counts[2], 0); assert.equal(e.grid.counts[1], sum);
   assert.equal(e.score(a), Math.round(e.pct(1) * 100) + 250);
   assert.ok(Math.abs(e.takeEvents().find((x) => x.t === 'kill').land - won) < 1e-9);
+  // The winner came from the left, so the left of that turf is theirs and the right is free.
+  assert.equal(e.grid.owner(530, 0), 1); assert.equal(e.grid.owner(670, 0), 0);
 });
 test('booping each other in one tick frees both turfs', () => {
   const e = duel(), [a, b] = e.humans();

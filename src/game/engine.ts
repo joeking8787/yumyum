@@ -49,8 +49,8 @@ export interface EngineOptions {
   humanRespawn?: boolean;
   /** Overrides the mode's clock. 0 means none. */
   limit?: number;
-  /** Who gets a knocked-out critter's turf: the winner, or nobody. */
-  landRule?: 'all' | 'none';
+  /** Share of a knocked-out critter's turf that goes to the winner, 0 to 1. The rest is freed. */
+  landShare?: number;
 }
 export type GameEvent =
   | { t: 'capture'; id: number; gain: number; x: number; y: number }
@@ -188,10 +188,11 @@ export class Engine {
   /** `by` gets the credit. `landTo` gets the turf, or 0 leaves it free. */
   private eliminate(e: Entity, by: number, landTo = 0): void {
     if (!e.alive) return;
-    const pct = this.pct(e.id), won = landTo > 0 && this.opts.landRule !== 'none';
-    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown: this.state.crownId === e.id, land: won ? pct : 0 });
+    const { grid } = this, pct = this.pct(e.id), crown = this.state.crownId === e.id, share = this.opts.landShare ?? CONFIG.LAND_SHARE;
+    let land = 0;
+    if (landTo && share) { const w = this.entity(landTo); land = grid.transfer(e.id, landTo, share, w.x, w.y) / grid.total * 100; } else grid.clear(e.id);
+    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown, land });
     e.alive = false; e.trail = []; e.boost = e.edgeSec = 0;
-    if (won) this.grid.transfer(e.id, landTo); else this.grid.clear(e.id);
     e.cellCount = 0;
     if (by && by !== e.id) this.entity(by).kills++;
     if (!e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + this.rng.range(2, 4);

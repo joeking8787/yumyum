@@ -36,6 +36,7 @@ export const CONFIG = {
   TINY_ISLAND_ABSORB_CELLS: 4,         // auto-fill ≤4-cell holes surrounded by 1 owner
 
   // Scoring & Crown
+  LAND_SHARE: 0.5,                     // of a knocked-out critter's turf that the winner keeps
   KILL_SCORE_BONUS: 250,               // score = Math.round(pct * 100) + kills * 250
   CROWN_SWAP_DEBOUNCE_SEC: 0.5,        // prevent flicker on tight % ties
   VICTORY_PCT: 100.0,
