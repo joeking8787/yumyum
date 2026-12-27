@@ -1,3 +1,5 @@
+import type { Boost } from './boost';
+
 export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
 export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
 export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown';
@@ -8,7 +10,7 @@ export type PatternId = 'none' | 'stripes' | 'dots' | 'hatch' | 'waves' | 'chevr
 
 export interface Vec2 { x: number; y: number; }
 
-export interface Entity {
+export interface Entity extends Boost {
   id: number;            // 1..13 (0 = empty, 255 = wall)
   isPlayer: boolean;
   playerSlot?: 1 | 2;    // for Same-Device 2P

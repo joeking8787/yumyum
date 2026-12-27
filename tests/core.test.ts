@@ -46,6 +46,14 @@ test('trail along the wall leaves no sliver', () => {
   g.capture(1, path(pts));
   for (let a = 0.1; a < 1.1; a += 0.005) assert.equal(g.owner(Math.cos(a) * 1591, Math.sin(a) * 1591), 1, String(a));
 });
+test('a lap of the wall at top boosted speed leaves no sliver', () => {
+  // Ribbon points are up to 12 px apart at the fastest: a boosted Blitz critter.
+  for (const [n, R] of [[256, 1600], [256, 1200], [320, 2200]]) for (let phase = 0; phase < 12; phase++) {
+    const g = new Grid(n, R), lap = []; g.disc(1, R - 100, 0, 90);
+    for (let d = phase; d < (R - 12) * Math.PI * 2 + 12; d += 11.9) lap.push({ x: Math.cos(d / (R - 12)) * (R - 12), y: Math.sin(d / (R - 12)) * (R - 12) });
+    g.capture(1, lap); assert.equal(g.counts[1], g.total, `R ${R}, phase ${phase}`);
+  }
+});
 test('capture is fast enough', () => {
   const g = new Grid(256, 1600); g.disc(1, 0, 0, 90);
   const tr = path([[80, -60], [900, -800], [900, 800], [80, 60]]);

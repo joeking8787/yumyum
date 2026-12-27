@@ -3,6 +3,8 @@ import { dist } from './prng';
 import type { Vec2 } from './types';
 
 const WALL = CONFIG.GRID_CELL_WALL;
+/** A fast head can hop over a cell it would only clip by this many px, so such cells count as out of reach. */
+const RIM_SKIM = 6;
 
 /** Moves p inside the arena, `inset` px from the rim. Returns true if it was outside. */
 export function clampToArena(p: Vec2, radius: number, inset: number): boolean {
@@ -34,7 +36,7 @@ export class Grid {
   private readonly mark: Uint8Array;
   private readonly stack: Int32Array;
   private rim: number[] = [];
-  /** Rim cells no head can enter, because heads stop HEAD_RADIUS short of the wall. */
+  /** Rim cells no head can reliably enter, because heads stop HEAD_RADIUS short of the wall. */
   private readonly beyond: Uint8Array;
 
   constructor(readonly n: number, readonly extent: number) {
@@ -64,13 +66,16 @@ export class Grid {
       if (x === 0 || x === n - 1 || i < n || i >= n * n - n
         || cells[i - 1] === WALL || cells[i + 1] === WALL || cells[i - n] === WALL || cells[i + n] === WALL) {
         this.rim.push(i);
-        let reach = false;
-        for (const [ox, oy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
-          p.x = this.cx(x) + ox * this.cell; p.y = this.cx((i / n) | 0) + oy * this.cell;
-          if (!clampToArena(p, radius, CONFIG.HEAD_RADIUS)) reach = true;
-        }
-        this.beyond[i] = reach ? 0 : 1;
       }
+      // Fine grids have two layers of cells between a head's limit and the wall, so look past the rim itself.
+      p.x = this.cx(x); p.y = this.cx((i / n) | 0);
+      if (!clampToArena(p, radius, CONFIG.HEAD_RADIUS + RIM_SKIM)) continue;
+      let reach = false;
+      for (const [ox, oy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        p.x = this.cx(x) + ox * this.cell; p.y = this.cx((i / n) | 0) + oy * this.cell;
+        if (!clampToArena(p, radius, CONFIG.HEAD_RADIUS + RIM_SKIM)) reach = true;
+      }
+      this.beyond[i] = reach ? 0 : 1;
     }
   }
 

@@ -88,7 +88,7 @@ export class Peer {
 /*
  * Snapshot (host to guest), little endian:
  *   u32 seq, u32 base, u16 elapsed/10ms, u8 crown, u8 count,
- *   per actor: u8 flags(1 alive, 2 trailing), u8 heading, i16 x, i16 y, u8 kills, u8 shield/20ms
+ *   per actor: u8 flags(1 alive, 2 trailing, then 6 bits of boost), u8 heading, i16 x, i16 y, u8 kills, u8 shield/20ms
  *   then rows changed since `base`: u16 row, u8 runs, runs x (u8 length-1, u8 owner)
  * `base` is the newest snapshot the guest has confirmed, so lost packets heal by themselves.
  */
@@ -129,7 +129,7 @@ export class HostLink {
     d.setUint8(10, state.crownId ?? 0); d.setUint8(11, es.length);
     es.forEach((e, i) => {
       const o = HEAD + i * ACTOR;
-      d.setUint8(o, (e.alive ? 1 : 0) | (e.trail.length ? 2 : 0));
+      d.setUint8(o, (e.alive ? 1 : 0) | (e.trail.length ? 2 : 0) | (Math.round(e.boost * 63) << 2));
       d.setUint8(o + 1, Math.round((e.angle + Math.PI) / (2 * Math.PI) * 256) & 255);
       d.setInt16(o + 2, Math.round(e.x * 8), true); d.setInt16(o + 4, Math.round(e.y * 8), true);
       d.setUint8(o + 6, Math.min(255, e.kills)); d.setUint8(o + 7, Math.min(255, e.shieldTimer * 50));
@@ -192,7 +192,7 @@ export class GuestLink {
       const p = HEAD + i * ACTOR, flags = d.getUint8(p), alive = (flags & 1) === 1, t = this.to[i];
       t.angle = d.getUint8(p + 1) / 256 * 2 * Math.PI - Math.PI;
       t.x = d.getInt16(p + 2, true) / 8; t.y = d.getInt16(p + 4, true) / 8;
-      e.kills = d.getUint8(p + 6); e.shieldTimer = d.getUint8(p + 7) / 50;
+      e.kills = d.getUint8(p + 6); e.shieldTimer = d.getUint8(p + 7) / 50; e.boost = (flags >> 2) / 63;
       const had = e.cellCount;
       e.cellCount = grid.counts[e.id];
       if (e.alive && !alive) { this.eng.events.push({ t: 'kill', id: e.id, by: 0, x: t.x, y: t.y, pct: had / grid.total * 100, crown: false, land: 0 }); e.trail = []; }
@@ -207,13 +207,13 @@ export class GuestLink {
   }
   /** One 1/60 s of local motion between snapshots. */
   step(dt: number): void {
-    const { state, prev, speed } = this.eng, cap = CONFIG.TURN_RATE_CAP * dt;
+    const { state, prev } = this.eng, cap = CONFIG.TURN_RATE_CAP * dt;
     const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     for (const e of state.entities) {
       if (!e.alive) continue;
       const t = this.to[e.id - 1], p = e.id * 2 - 2, mine = e.id === this.me;
       prev[p] = e.x; prev[p + 1] = e.y;
-      const want = mine ? this.heading / 256 * 2 * Math.PI : t.angle, turn = Math.max(-cap, Math.min(cap, wrap(want - e.angle)));
+      const speed = this.eng.speedOf(e), want = mine ? this.heading / 256 * 2 * Math.PI : t.angle, turn = Math.max(-cap, Math.min(cap, wrap(want - e.angle)));
       e.angle = wrap(e.angle + turn); e.turnRate = turn / dt;
       const vx = Math.cos(e.angle) * speed * dt, vy = Math.sin(e.angle) * speed * dt;
       // Carry the target forward too, then drift onto it. A big gap means a snap is kinder.

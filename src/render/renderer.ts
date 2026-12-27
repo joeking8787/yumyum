@@ -58,6 +58,8 @@ function shapePath(c: Ctx, s: FxShape, r: number): void {
   c.closePath();
 }
 
+const boostColor = (b: number): string => (b < 1 / 3 ? '#FFFFFF' : b < 2 / 3 ? '#FFD257' : '#FF7FB0');
+
 export class Renderer {
   readonly ctx: Ctx;
   w = 0; h = 0;
@@ -120,6 +122,12 @@ export class Renderer {
       this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, rot: a, spin: (Math.random() - 0.5) * 12, life: max, max, size: 5 + Math.random() * 7, color: i % 3 ? color : PALETTE[i % 9], shape: shapes[i % 5] });
     }
   }
+  /** Paper sparks thrown back from a boosting critter, more of them as it speeds up. */
+  private sparks(e: Entity, dt: number): void {
+    if (Math.random() > dt * (14 + 30 * e.boost) || this.parts.length >= 300) return;
+    const a = e.angle + Math.PI + (Math.random() - 0.5) * 1.1, v = 90 + Math.random() * 120, R = CONFIG.VISUAL_RADIUS;
+    this.parts.push({ x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, spin: 8, life: 0.45, max: 0.45, size: 4 + e.boost * 4, color: boostColor(e.boost), shape: 'star' });
+  }
   confetti(x: number, y: number): void { for (let i = 0; i < 5; i++) this.burst(x + (Math.random() - 0.5) * 300, y + (Math.random() - 0.5) * 300, PALETTE[i * 2], 'star', 34, 1.8); }
   pop(text: string, x: number, y: number, color = '#5A4660', size = 22): void { this.pops.push({ text, x, y, life: 1.1, color, size }); }
   flashTurf(id: number): void { this.flash[id] = 1; }
@@ -140,6 +148,8 @@ export class Renderer {
     this.parts = this.parts.filter((p) => p.life > 0);
     for (const p of this.pops) { p.life -= dt; p.y -= 42 * dt; }
     this.pops = this.pops.filter((p) => p.life > 0);
+
+    if (!this.calm && dt > 0) for (const e of eng.state.entities) if (e.alive && e.boost > 0) this.sparks(e, dt);
 
     const regions = this.refresh(eng), ghostTurf = ghost ? this.refresh(ghost)[1] : undefined;
     for (const v of views) {
@@ -303,6 +313,7 @@ export class Renderer {
       c.strokeStyle = '#fff'; c.lineWidth = 3; c.globalAlpha = Math.min(1, e.shieldTimer * 2) * 0.9; c.setLineDash([8, 6]); c.lineDashOffset = this.time * 30;
       c.beginPath(); c.arc(0, 0, R + 12, 0, 7); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
+    if (this.calm && e.boost > 0) { c.strokeStyle = boostColor(e.boost); c.lineWidth = 4; c.beginPath(); c.arc(0, 0, R + 7, 0, 7); c.stroke(); }
     const q = e.squashPhase, spring = q > 0 ? Math.sin(q * Math.PI * 1.5 + Math.PI / 2 * (1 - q)) * q : 0;
     this.sprites.draw(c, cr, R, {
       t: this.calm ? 0 : this.time + e.id, turn: e.turnRate, blink: this.blink[e.id] < 0, squash: spring,

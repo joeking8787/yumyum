@@ -1,4 +1,5 @@
 import { CONFIG } from './config';
+import { stepBoost } from './boost';
 import { cutsSelf, cutsTrail, headOn } from './collision';
 import { clampToArena, Grid } from './grid';
 import { BotController, type BotPreset } from './ai';
@@ -69,6 +70,7 @@ export class Engine {
   readonly prev: Float64Array;           // last tick's positions, for render interpolation
   readonly target = new Float64Array(16);
   readonly crownSec = new Float64Array(16);
+  readonly fullBoostSec = new Float64Array(16);
   readonly bots: BotController;
   readonly speed: number;
   readonly limit: number;
@@ -105,7 +107,7 @@ export class Engine {
         name: human?.name ?? name, creatureId: human?.creatureId ?? critter.id,
         color: human?.color ?? (b >= colors.length ? shade(base, -0.13) : base), pattern: human?.pattern ?? critter.pattern,
         x: 0, y: 0, angle: 0, turnRate: 0, alive: false, trail: [], cellCount: 0, kills: 0,
-        shieldTimer: 0, blinkTimer: 3, squashPhase: 0,
+        shieldTimer: 0, blinkTimer: 3, squashPhase: 0, boost: 0, edgeSec: 0, offSec: 0,
       });
     }
     opts.bots.forEach((p, i) => this.bots.add(opts.humans.length + i + 1, p));
@@ -115,6 +117,7 @@ export class Engine {
   entity(id: number): Entity { return this.state.entities[id - 1]; }
   pct(id: number): number { return this.grid.pct(id); }
   score(e: Entity, pct = this.pct(e.id)): number { return Math.round(pct * 100) + e.kills * CONFIG.KILL_SCORE_BONUS; }
+  speedOf(e: Entity): number { return this.speed * (1 + CONFIG.BOOST_MAX * e.boost); }
   isSafe(e: Entity): boolean { return this.grid.owner(e.x, e.y) === e.id; }
   humans(): Entity[] { return this.state.entities.filter((e) => e.isPlayer); }
   /** Best territory first, living critters before resting ones. */
@@ -172,6 +175,7 @@ export class Engine {
     e.angle = dequantize(quantize(datan2(-by, -bx) + rng.range(-0.8, 0.8)));
     this.target[e.id] = e.angle;
     e.alive = true; e.trail = []; e.turnRate = 0; e.shieldTimer = CONFIG.SPAWN_SHIELD_SEC; e.squashPhase = 1;
+    e.boost = e.edgeSec = e.offSec = 0;
     this.prev[e.id * 2 - 2] = bx; this.prev[e.id * 2 - 1] = by;
     this.respawnAt[e.id] = -1;
     grid.disc(e.id, bx, by, room);
@@ -186,7 +190,7 @@ export class Engine {
     if (!e.alive) return;
     const pct = this.pct(e.id), won = landTo > 0 && this.opts.landRule !== 'none';
     this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown: this.state.crownId === e.id, land: won ? pct : 0 });
-    e.alive = false; e.trail = [];
+    e.alive = false; e.trail = []; e.boost = e.edgeSec = 0;
     if (won) this.grid.transfer(e.id, landTo); else this.grid.clear(e.id);
     e.cellCount = 0;
     if (by && by !== e.id) this.entity(by).kills++;
@@ -210,18 +214,22 @@ export class Engine {
       const turn = Math.max(-maxTurn, Math.min(maxTurn, wrap(this.target[e.id] - e.angle)));
       e.angle = wrap(e.angle + turn);
       e.turnRate = turn / DT;
-      e.x += dcos(e.angle) * this.speed * DT;
-      e.y += dsin(e.angle) * this.speed * DT;
+      const stride = this.speedOf(e) * DT;
+      e.x += dcos(e.angle) * stride;
+      e.y += dsin(e.angle) * stride;
       const hx = e.x, hy = e.y;
       if (clampToArena(e, s.arenaRadius, inset)) {
         // Slide along the rim at full speed, on whichever side the critter was already leaning.
         const n = datan2(hy - e.y, hx - e.x), side = wrap(e.angle - n) < 0 ? -1 : 1;
         e.angle = wrap(n + side * PI / 2);
-        e.x = prev[p] + dcos(e.angle) * this.speed * DT;
-        e.y = prev[p + 1] + dsin(e.angle) * this.speed * DT;
+        e.x = prev[p] + dcos(e.angle) * stride;
+        e.y = prev[p + 1] + dsin(e.angle) * stride;
         clampToArena(e, s.arenaRadius, inset);
       }
       e.shieldTimer = Math.max(0, e.shieldTimer - DT);
+      const at = { x: e.x, y: e.y };
+      stepBoost(e, clampToArena(at, s.arenaRadius, inset + CONFIG.BOOST_EDGE_PX), DT);
+      if (e.boost === 1) this.fullBoostSec[e.id] += DT;
       if (!this.isSafe(e)) {
         if (!e.trail.length) e.trail.push({ x: prev[p], y: prev[p + 1] });
         const last = e.trail[e.trail.length - 1];
