@@ -48,10 +48,12 @@ export interface EngineOptions {
   humanRespawn?: boolean;
   /** Overrides the mode's clock. 0 means none. */
   limit?: number;
+  /** Who gets a knocked-out critter's turf: the winner, or nobody. */
+  landRule?: 'all' | 'none';
 }
 export type GameEvent =
   | { t: 'capture'; id: number; gain: number; x: number; y: number }
-  | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean }
+  | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean; /** Share of the arena the winner gained. */ land: number }
   | { t: 'crown'; id: number }
   | { t: 'spawn'; id: number }
   | { t: 'victory'; id: number }
@@ -179,11 +181,13 @@ export class Engine {
     return true;
   }
 
-  private eliminate(e: Entity, by: number): void {
+  /** `by` gets the credit. `landTo` gets the turf, or 0 leaves it free. */
+  private eliminate(e: Entity, by: number, landTo = 0): void {
     if (!e.alive) return;
-    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct: this.pct(e.id), crown: this.state.crownId === e.id });
+    const pct = this.pct(e.id), won = landTo > 0 && this.opts.landRule !== 'none';
+    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown: this.state.crownId === e.id, land: won ? pct : 0 });
     e.alive = false; e.trail = [];
-    this.grid.clear(e.id);
+    if (won) this.grid.transfer(e.id, landTo); else this.grid.clear(e.id);
     e.cellCount = 0;
     if (by && by !== e.id) this.entity(by).kills++;
     if (!e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + this.rng.range(2, 4);
@@ -289,7 +293,8 @@ export class Engine {
         if (cutsTrail(es[j], owner)) out.set(owner, es[j].id);
       }
     }
-    for (const [victim, by] of out) this.eliminate(victim, by);
+    // Turf only goes to a winner who is still standing after every knock-out of this tick.
+    for (const [victim, by] of out) this.eliminate(victim, by, by && by !== victim.id && !out.has(this.entity(by)) ? by : 0);
   }
 
   private updateCrown(): void {

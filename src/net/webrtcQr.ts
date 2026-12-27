@@ -195,7 +195,7 @@ export class GuestLink {
       e.kills = d.getUint8(p + 6); e.shieldTimer = d.getUint8(p + 7) / 50;
       const had = e.cellCount;
       e.cellCount = grid.counts[e.id];
-      if (e.alive && !alive) { this.eng.events.push({ t: 'kill', id: e.id, by: 0, x: t.x, y: t.y, pct: had / grid.total * 100, crown: false }); e.trail = []; }
+      if (e.alive && !alive) { this.eng.events.push({ t: 'kill', id: e.id, by: 0, x: t.x, y: t.y, pct: had / grid.total * 100, crown: false, land: 0 }); e.trail = []; }
       if (alive && (!e.alive || !this.ready)) { e.x = t.x; e.y = t.y; e.angle = t.angle; e.trail = []; this.eng.prev[i * 2] = t.x; this.eng.prev[i * 2 + 1] = t.y; }
       e.alive = alive;
       if (!(flags & 2) && e.trail.length) {

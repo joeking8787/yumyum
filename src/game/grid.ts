@@ -103,6 +103,13 @@ export class Grid {
     for (let i = 0; i < this.cells.length; i++) if (this.cells[i] === id) this.set(i, 0);
   }
 
+  /** Hands every cell of `from` to `to`. Returns how many moved. */
+  transfer(from: number, to: number): number {
+    const moved = this.counts[from];
+    if (moved) for (let i = 0; i < this.cells.length; i++) if (this.cells[i] === from) this.set(i, to);
+    return moved;
+  }
+
   /**
    * Closes a loop: stamps the trail and own turf as barriers, floods the exterior from the
    * rim (4-connected, so an 8-connected Bresenham line is watertight), and claims the rest.

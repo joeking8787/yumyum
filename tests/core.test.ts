@@ -77,11 +77,35 @@ test('head-on: bigger turf survives, exact tie knocks out both', () => {
   e = duel(); e.grid.clear(1); e.grid.disc(1, -600, 0, 100); if (e.grid.counts[1] !== e.grid.counts[2]) return assert.fail('setup');
   for (let i = 0; i < 10; i++) e.step(); assert.ok(!e.entity(1).alive && !e.entity(2).alive);
 });
-test('cutting a trail scores and frees the turf', () => {
-  const e = duel(), [a, b] = e.humans();
+test('cutting a trail wins all the turf', () => {
+  const e = duel(), [a, b] = e.humans(), sum = e.grid.counts[1] + e.grid.counts[2], won = e.pct(2);
   a.x = 0; a.y = -60; a.angle = Math.PI / 2; e.target[1] = a.angle; b.x = -200; b.y = 0; b.trail = path([[600, 0], [-200, 0]]);
   for (let i = 0; i < 20; i++) e.step();
-  assert.ok(a.alive && !b.alive); assert.equal(e.grid.counts[2], 0); assert.equal(e.score(a), Math.round(e.pct(1) * 100) + 250);
+  assert.ok(a.alive && !b.alive); assert.equal(e.grid.counts[2], 0); assert.equal(e.grid.counts[1], sum);
+  assert.equal(e.score(a), Math.round(e.pct(1) * 100) + 250);
+  assert.ok(Math.abs(e.takeEvents().find((x) => x.t === 'kill').land - won) < 1e-9);
+});
+test('booping each other in one tick frees both turfs', () => {
+  const e = duel(), [a, b] = e.humans();
+  a.x = 0; a.y = 0; b.x = 200; b.y = 0;
+  a.trail = path([[-600, 0], [200, -100], [200, 100], [0, 0]]); b.trail = path([[600, 0], [0, 100], [0, -100], [200, 0]]);
+  e.step();
+  assert.ok(!a.alive && !b.alive); assert.deepEqual([a.kills, b.kills], [1, 1]);
+  assert.equal(e.grid.counts[1] + e.grid.counts[2], 0);
+});
+test('hitting your own ribbon gives nobody land', () => {
+  const e = duel(), [a, b] = e.humans(), before = e.grid.counts[2];
+  b.x = 600; b.y = 0; a.x = 0; a.y = 0; a.angle = 0; e.target[1] = 0;
+  a.trail = path([[-600, 0], [8, -60], [8, 60], [-300, 300], [-300, 0], [0, 0]]);
+  e.step();
+  assert.ok(!a.alive); assert.equal(e.grid.counts[1], 0); assert.equal(e.grid.counts[2], before);
+});
+test('standing on newly won land closes the loop', () => {
+  const e = duel(), [a, b] = e.humans();
+  a.x = 510; a.y = 0; a.angle = 0; e.target[1] = 0; a.trail = path([[-410, 0], [510, 0]]);
+  b.x = 300; b.y = 200; b.trail = path([[505, 0], [300, 200]]);
+  e.step();
+  assert.ok(!b.alive); assert.equal(a.trail.length, 0); assert.equal(e.grid.owner(100, 0), 1);
 });
 test('100% is reachable by steering alone', () => {
   // Out to the wall, all the way round it, home again, then once more through the leftover wedge.
@@ -118,7 +142,9 @@ test('bots: fair spawns, hunter cap, all states seen, step is cheap', () => {
 for (const mode of ['blitz', 'shrink', 'crown', 'giant']) test(mode + ' runs to its limit with exact counts', () => {
   const e = new Engine({ mode, seed: 33, humans: [], bots: botsForSeed(33, mode) });
   for (let i = 0; i < 60 * 150 && e.state.phase === 'playing'; i++) e.step();
-  assert.equal(e.state.phase, mode === 'giant' ? 'playing' : 'gameover');
+  // Winners keep the turf, so the last critter in a shrinking arena can own all of it before the clock ends.
+  if (mode === 'shrink' && e.state.phase === 'victory') assert.equal(e.ranking()[0].cellCount, e.grid.total);
+  else assert.equal(e.state.phase, mode === 'giant' ? 'playing' : 'gameover');
   assert.equal(e.grid.total, e.grid.cells.length - count(e.grid, 255));
 });
 test('roster: 18 critters with the spec triangle counts', () => {
