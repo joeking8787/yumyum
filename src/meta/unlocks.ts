@@ -1,5 +1,6 @@
 import { LEAGUE_IDS, MODES } from '../game/engine';
 import type { GameModeId, SaveDataV2, UnlockLedger } from '../game/types';
+import { grantOutfits } from './outfits';
 import { ROSTER, critter } from '../render/creatures';
 
 /** Adds once. Returns false when it was already there. */
@@ -66,6 +67,7 @@ export function checkUnlocks(s: SaveDataV2, x: UnlockContext = { blitzWin: false
   for (const m of Object.keys(MODES) as GameModeId[]) add(league >= LEAGUE_IDS.indexOf(MODES[m].league), u.modes, m, `New mode: ${MODES[m].name}`);
   const done = [p.wins100 >= 1, p.totalCrownSec >= 120, x.pacifistClear, s.totalKills >= 500, days >= 30];
   ACHIEVEMENTS.forEach((a, i) => add(done[i], u.achievements, a.id, `Badge: ${a.name}`));
+  news.push(...grantOutfits(s).map((n) => `New outfit: ${n}`));
   syncCosmetics(u);
   return news;
 }

@@ -10,7 +10,7 @@ import { Engine, botsForSeed, makeSeed } from '../src/game/engine';
 import { decodeMatrix, encodeQr, scanQr } from '../src/net/qr';
 
 const at = (d, h = 12) => new Date(2026, 0, d, h).getTime();
-const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, ...o });
+const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, crownBoops: 0, fullBoostSec: 0, ...o });
 
 test('spec formulas', () => {
   const s = defaultSave(), r = applyMatch(s, R(), at(1));
@@ -52,4 +52,22 @@ test('corrupt, hostile, v1 and quota-failing storage', () => {
   const v1 = migrateSave({ version: 1, highScorePct: 44, unlocks: { unlockedCreatures: ['fox', 'fox', 7] }, progression: { ink: 'lots', level: 0 } });
   assert.equal(v1.version, 2); assert.equal(v1.highScorePct, 44); assert.deepEqual(v1.unlocks.unlockedCreatures, ['bunny', 'cat', 'fox']); assert.equal(v1.progression.ink, 0);
   assert.deepEqual(migrateSave(JSON.parse(JSON.stringify(v1))), v1);
+});
+test('feats keep the best single match and unlock outfits once', () => {
+  const s = defaultSave(); let r = applyMatch(s, R({ pct: 9.9, kills: 4 }), at(1)); assert.deepEqual(s.unlocks.outfits, []);
+  applyMatch(s, R({ pct: 3, kills: 3 }), at(1)); assert.equal(s.feats.boops, 4); assert.equal(s.feats.pct, 9.9); assert.deepEqual(s.unlocks.outfits, []);
+  r = applyMatch(s, R({ pct: 25, kills: 10, crownBoops: 1, fullBoostSec: 10, bestLoop: 20 }), at(1));
+  assert.deepEqual([...s.unlocks.outfits].sort(), ['acorn', 'antenna', 'flower', 'goggles', 'jester', 'ninja', 'viking']);
+  assert.ok(r.news.includes('New outfit: Viking Helmet'));
+  assert.ok(!applyMatch(s, R({ pct: 25, kills: 10 }), at(1)).news.some((n) => n.startsWith('New outfit')));
+});
+test('only main-menu matches count towards outfits', () => {
+  for (const kind of ['ghost', '2p', 'p2p']) { const s = defaultSave(); applyMatch(s, R({ kind, pct: 100, kills: 20 }), at(1)); assert.deepEqual(s.unlocks.outfits, []); }
+});
+test('a save from before outfits carries over', () => {
+  const old = JSON.parse(JSON.stringify(defaultSave())); delete old.feats; delete old.unlocks.outfits; delete old.selected.outfit; old.highScorePct = 61; old.progression.ink = 77;
+  const s = migrateSave(old); checkUnlocks(s);
+  assert.equal(s.progression.ink, 77); assert.equal(s.selected.outfit, 'none'); assert.deepEqual([...s.unlocks.outfits].sort(), ['acorn', 'explorer', 'flower']);
+  old.selected.outfit = 'viking'; assert.equal(migrateSave(old).selected.outfit, 'none');
+  s.selected.outfit = 'acorn'; assert.equal(migrateSave(JSON.parse(JSON.stringify(s))).selected.outfit, 'acorn');
 });

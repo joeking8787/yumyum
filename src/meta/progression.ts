@@ -1,6 +1,7 @@
 import { CONFIG } from '../game/config';
 import { LEAGUE_IDS } from '../game/engine';
 import type { GameModeId, LeagueId, SaveDataV2 } from '../game/types';
+import { recordFeats } from './outfits';
 import { creditDay, questInfo, rollover, updateQuest } from './quests';
 import { checkUnlocks } from './unlocks';
 
@@ -29,6 +30,8 @@ export interface MatchResult {
   deaths: number;          // knock-outs, including the one that ended the match
   won: boolean;            // 100% clear, or first place when the clock ran out
   hadCrown: boolean; crownSec: number; bestLoop: number; durSec: number;
+  crownBoops: number;      // boops of whoever wore the crown
+  fullBoostSec: number;
   ghostBeaten?: boolean;
 }
 export interface Rewards { ink: number; xp: number; trophies: number; levels: number; lines: [label: string, ink: number][]; news: string[]; }
@@ -67,6 +70,7 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
     s.highScorePct = Math.max(s.highScorePct, r.pct);
     s.highScorePoints = Math.max(s.highScorePoints, r.score);
     s.totalKills += r.kills;
+    recordFeats(s, r);
   }
 
   let ink = lines.reduce((n, l) => n + l[1], 0);

@@ -28,7 +28,7 @@ interface Session {
   cams: [Camera, Camera];
   rec: Recorder | null; endTick: number;
   ghost: GhostPlayer | null; code: GhostChallengeCode | null;
-  revived: boolean; deaths: number; bestLoop: number; bestPct: number; hadCrown: boolean;
+  revived: boolean; deaths: number; bestLoop: number; bestPct: number; hadCrown: boolean; crownBoops: number;
   linger: number;            // seconds of play left after the match is decided, or -1
   finish: (() => void) | null;
   host: HostLink | null; guest: GuestLink | null; netTimer: number; lost: number;
@@ -243,7 +243,7 @@ export class App {
     }
     return {
       kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
-      revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, linger: -1, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
+      revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, crownBoops: 0, linger: -1, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
     };
   }
   private attract(): Session {
@@ -481,6 +481,7 @@ export class App {
         const e = eng.entity(ev.id);
         r.burst(ev.x, ev.y, e.color, r.fxOf(e), 26);
         if (ev.land > 0) r.flashTurf(ev.by);
+        if (ev.crown && ev.by === s.me && ev.id !== s.me) s.crownBoops++;
         const near = Math.hypot(ev.x - s.cams[0].x, ev.y - s.cams[0].y) < 700;
         const won = mine(ev.by) && ev.by !== ev.id;      // hitting your own ribbon earns nothing
         if (near) r.pop(won ? (ev.land >= 0.05 ? `Booped! +${ev.land.toFixed(1)}% land` : 'Booped! +250') : 'Poof!', ev.x, ev.y - 26, won ? '#C2417A' : '#5A4660', won ? 28 : 20);
@@ -539,7 +540,7 @@ export class App {
     const { s } = this, e = s.eng.entity(s.me);
     return {
       kind, mode: s.mode, pct: s.bestPct, kills: e.kills, score: s.eng.score(e, s.bestPct), clear100, deaths: s.deaths, won, hadCrown: s.hadCrown,
-      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec,
+      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me],
     };
   }
   /** Banks the pending result, once. */

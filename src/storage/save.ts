@@ -12,10 +12,12 @@ export function defaultSave(): SaveDataV2 {
   return {
     version: 2, highScorePct: 0, highScorePoints: 0, totalKills: 0, gamesPlayed: 0, bestTimeTo100Sec: null, activeCreatureId: 'bunny',
     // 'auto' means "whatever the active critter wears".
-    selected: { skin: 'auto', pattern: 'auto', trail: 'auto', fx: 'auto', theme: 'meadow' },
+    selected: { skin: 'auto', pattern: 'auto', trail: 'auto', fx: 'auto', outfit: 'none', theme: 'meadow' },
     progression: { ink: 0, xp: 0, level: 1, trophies: 0, league: 'paper', totalCrownSec: 0, wins100: 0, zeroDeathWins: 0, matchWins: 0 },
     streak: { localDate: '', lastSeenEpochMs: 0, currentDays: 0, bestDays: 0, firstMatchBonusClaimed: false, quests: [] },
-    unlocks: { unlockedCreatures: ['bunny', 'cat'], skins: [], patterns: [], trails: [], victoryFx: [], themes: ['meadow'], modes: ['classic'], achievements: [] },
+    unlocks: { unlockedCreatures: ['bunny', 'cat'], skins: [], patterns: [], trails: [], victoryFx: [], outfits: [], themes: ['meadow'], modes: ['classic'], achievements: [] },
+    // Every feat must be listed, because loading drops keys that aren't here.
+    feats: { pct: 0, boops: 0, crownBoops: 0, fullBoostSec: 0, loop: 0 },
     multiplayer: { local2pWins: 0, local2pMatches: 0, ghostsBeaten: 0, savedGhosts: [] },
     settings: { soundOn: true, ambientOn: false, patternMode: false, controlMode: 'joystick', difficulty: 'easy' },
   };
@@ -56,6 +58,7 @@ export function migrateSave(raw: unknown): SaveDataV2 {
   s.progression.level = Math.max(1, Math.floor(s.progression.level));
   if (!['joystick', 'drag'].includes(s.settings.controlMode)) s.settings.controlMode = 'joystick';
   if (!['easy', 'normal', 'hard'].includes(s.settings.difficulty)) s.settings.difficulty = 'easy';
+  if (!s.unlocks.outfits.includes(s.selected.outfit)) s.selected.outfit = 'none';
   if (!s.unlocks.unlockedCreatures.includes(s.activeCreatureId) || critter(s.activeCreatureId).id !== s.activeCreatureId) s.activeCreatureId = 'bunny';
   return s;
 }

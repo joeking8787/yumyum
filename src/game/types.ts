@@ -1,4 +1,5 @@
 import type { Boost } from './boost';
+import type { FeatId } from '../meta/outfits';
 
 export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
 export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
@@ -77,6 +78,7 @@ export interface UnlockLedger {
   patterns: string[];
   trails: string[];
   victoryFx: string[];
+  outfits: string[];
   themes: string[];
   modes: string[];
   achievements: string[];
@@ -95,11 +97,13 @@ export interface SaveDataV2 {
     pattern: string;
     trail: string;
     fx: string;
+    outfit: string;            // 'none' or an owned outfit
     theme: string;
   };
   progression: ProgressionState;
   streak: DailyStreak;
   unlocks: UnlockLedger;
+  feats: Record<FeatId, number>;
   multiplayer: {
     local2pWins: number;
     local2pMatches: number;
