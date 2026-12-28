@@ -256,6 +256,7 @@ export class App {
     return this.session('attract', new Engine({ mode: 'classic', seed: Math.floor(Math.random() * 1e9), humans: [], bots: DIFFICULTY_BOTS.hard, limit: 0 }));
   }
   private begin(s: Session): void {
+    this.sfx.hush();
     this.s = s;
     const tip = this.save.gamesPlayed < 2 && (s.kind === 'solo' || s.kind === 'ghost');
     this.tipTime = tip ? 7 : 0;
@@ -401,6 +402,7 @@ export class App {
       if (this.tipTime > 0 && (this.tipTime -= dt) <= 0) this.hud.dropTip();
     }
     const cur = this.s, views = this.views(cur, dt);
+    this.motionSound(cur);
     this.r.names = cur.kind !== 'attract';
     this.r.draw(cur.eng, views, this.acc / DT, this.paused ? 0 : dt * slow, cur.ghost?.engine);
     if (cur.kind !== 'attract') {
@@ -421,6 +423,11 @@ export class App {
     }
   }
 
+  private motionSound(s: Session): void {
+    if (this.paused) { this.sfx.motion(); return; }
+    const mine = s.kind === 'attract' ? [] : s.kind === '2p' ? s.eng.humans() : [s.eng.entity(s.me)], up = mine.filter((e) => e.alive);
+    this.sfx.motion(up.filter((e) => e.trail.length > 0).length, Math.max(0, ...up.map((e) => e.boost)));
+  }
   private meOnScreen(): { x: number; y: number } {
     const e = this.s.eng.entity(this.s.me);
     return this.r.toScreen({ rect: { x: 0, y: 0, w: this.r.w, h: this.r.h }, cam: this.s.cams[0] }, e.x, e.y);
@@ -495,7 +502,7 @@ export class App {
         const near = Math.hypot(ev.x - s.cams[0].x, ev.y - s.cams[0].y) < 700;
         const won = mine(ev.by) && ev.by !== ev.id;      // hitting your own ribbon earns nothing
         if (near) r.pop(won ? (ev.land >= 0.05 ? `Booped! +${ev.land.toFixed(1)}% land` : 'Booped! +250') : 'Poof!', ev.x, ev.y - 26, won ? '#C2417A' : '#5A4660', won ? 28 : 20);
-        if (live && (mine(ev.id) || mine(ev.by) || near)) this.sfx.boop(mine(ev.id));
+        if (live && (mine(ev.id) || mine(ev.by) || near)) this.sfx.boop(mine(ev.id) ? 'me' : won ? 'win' : 'near');
         if (mine(ev.id)) { r.bump(); this.knockedOut(ev.id, ev.pct, ev.crown); }
       } else if (ev.t === 'crown') { if (mine(ev.id)) { this.sfx.crown(); r.pop('Crown!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#B9811B', 26); } }
       else if (ev.t === 'boost') { if (live && mine(ev.id)) { this.sfx.boost(); r.pop('Edge boost!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#C2447C', 24); } }
