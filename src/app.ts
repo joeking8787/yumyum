@@ -516,7 +516,7 @@ export class App {
     this.shareCode = '';
     if (rec.ok && !s.revived && (s.kind === 'solo' || s.kind === 'ghost')) {
       const me = s.eng.entity(1);
-      this.shareCode = encodeChallenge({ v: 2, seed: s.seed, mode: s.mode, name: critter(me.creatureId).name, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
+      this.shareCode = encodeChallenge({ seed: s.seed, mode: s.mode, name: me.name, face: me.face, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
     }
   }
 
