@@ -1,6 +1,6 @@
 # YumYum: player names and faces
 
-**Status:** Waiting for approval.
+**Status:** Approved 28 December 2026.
 
 ## Intent
 
