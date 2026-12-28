@@ -56,7 +56,7 @@ The owner also chose a separate picture over using the critter being played.
 
 - **One screen:** player 2 also has a name and face, set from the two-player screen and remembered. Blank names show as "Player 1" and "Player 2". Results say "Joe wins!".
 - **Two phones:** names and faces are swapped on connecting. If one phone has an older version, the match still works, with a critter name and a face worked out from it.
-- **Ghosts:** new codes carry the name and face in a new version, `YUM.3`. `YUM.2` codes still work, with a face worked out from the name. `YUM.1` stays unsupported. A phone that hasn't updated can't read `YUM.3`.
+- **Ghosts:** new codes carry the name and face in a new version, `YUM.4`. `YUM.3` codes still work, with a face worked out from the name. `YUM.1` and `YUM.2` stay unsupported. A phone that hasn't updated can't read `YUM.4`.
 
 ## 5. Saves
 
@@ -66,7 +66,7 @@ The owner also chose a separate picture over using the critter being played.
 ## Testing
 
 - **Rules:** name clean-up, damaged face codes, old saves, bot faces, and identical matches with different names and faces.
-- **Ghosts:** `YUM.2` and `YUM.3` codes, including "Zoë" and non-Latin names, and altered codes.
+- **Ghosts:** `YUM.3` and `YUM.4` codes, including "Zoë" and non-Latin names, and altered codes.
 - **Browser:** make a face, reload, play, and check the map, leaderboard and results. Check two-player and phone-sized screens.
 
 ## Left to the builder

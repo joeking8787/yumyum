@@ -34,7 +34,7 @@ export function unpackSdp(text: string, kind: 'offer' | 'answer'): string {
 
 export interface Roster { mode: GameModeId; seed: number; actors: { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
 /** Goes up whenever two phones on different builds could no longer share a match. */
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 export type Control =
   /** Older builds send no name or face, and ignore ours. */
   | { t: 'hello'; v?: number; creatureId: string; name?: string; face?: string }
@@ -195,7 +195,10 @@ export class GuestLink {
       const p = HEAD + i * ACTOR, flags = d.getUint8(p), alive = (flags & 1) === 1, t = this.to[i];
       t.angle = d.getUint8(p + 1) / 256 * 2 * Math.PI - Math.PI;
       t.x = d.getInt16(p + 2, true) / 8; t.y = d.getInt16(p + 4, true) / 8;
-      e.kills = d.getUint8(p + 6); e.shieldTimer = d.getUint8(p + 7) / 50; e.boost = (flags >> 2) / 63;
+      e.kills = d.getUint8(p + 6); e.shieldTimer = d.getUint8(p + 7) / 50;
+      const boost = (flags >> 2) / 63;
+      if (!e.boost && boost && this.ready) this.eng.events.push({ t: 'boost', id: e.id });
+      e.boost = boost;
       const had = e.cellCount;
       e.cellCount = grid.counts[e.id];
       if (e.alive && !alive) { this.eng.events.push({ t: 'kill', id: e.id, by: 0, x: t.x, y: t.y, pct: had / grid.total * 100, crown: false, land: 0 }); e.trail = []; }
