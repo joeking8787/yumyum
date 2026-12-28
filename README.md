@@ -2,7 +2,7 @@
 
 An offline territory game in pastel papercraft. Steer a critter out of its turf, draw a ribbon, loop home, and everything inside is yours.
 
-TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no image or sound files apart from the app icons.
+TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no image or sound files apart from the app icons and three home-made voice recordings ([credits](src/audio/voices/CREDITS.md)).
 
     npm install
     npm run dev       # play while editing
@@ -10,6 +10,7 @@ TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no imag
     npm run preview   # serve dist/ with offline support
     npm test          # core, saves, ghosts and QR tests
     node tests/e2e.mjs        # plays the build in Chromium (needs Playwright)
+    node tests/audio.mjs      # renders every sound and checks levels (needs Playwright)
     node scripts/balance.mjs  # simulates matches to check that winning land stays fair
     node scripts/icons.mjs    # redraws the app icons (needs Playwright)
 

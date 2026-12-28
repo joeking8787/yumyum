@@ -122,7 +122,7 @@ const choice = (label: string, act: string, opts: [string, string][], cur: strin
 
 export function settingsScreen(s: SaveDataV2): string {
   const t = s.settings;
-  return sheet('Settings', `${toggle('Sound', 'Chimes, pops and fanfares', 'sound', t.soundOn)}${toggle('Gentle hum', 'Soft background tones', 'hum', t.ambientOn)}
+  return sheet('Settings', `${toggle('Sound', 'Paper, pops and chimes', 'sound', t.soundOn)}${toggle('Gentle hum', 'Soft background tones', 'hum', t.ambientOn)}
     ${toggle('Bold patterns', 'Marks every turf with a strong pattern, so colours are easier to tell apart', 'patterns', t.patternMode)}
     ${choice('Touch steering', 'control', [['joystick', 'Joystick'], ['drag', 'Follow my finger']], t.controlMode)}
     <div><b>Back up progress</b><p>Copy this code somewhere safe, or paste one here to restore it.</p></div>
