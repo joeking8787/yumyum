@@ -10,6 +10,7 @@ TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no imag
     npm run preview   # serve dist/ with offline support
     npm test          # core, saves, ghosts and QR tests
     node tests/e2e.mjs        # plays the build in Chromium (needs Playwright)
+    node tests/audio.mjs      # renders every sound and checks levels (needs Playwright)
     node scripts/balance.mjs  # simulates matches to check that winning land stays fair
     node scripts/icons.mjs    # redraws the app icons (needs Playwright)
 
