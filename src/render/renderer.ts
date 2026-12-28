@@ -59,7 +59,7 @@ function shapePath(c: Ctx, s: FxShape, r: number): void {
   c.closePath();
 }
 
-const boostColor = (b: number): string => (b < 1 / 3 ? '#FFFFFF' : b < 2 / 3 ? '#FFD257' : '#FF7FB0');
+const boostColor = (b: number): string => (b < 1 / 3 ? '#4FA8E8' : b < 2 / 3 ? '#FFD257' : '#FF7FB0');
 
 /** Draws a ribbon along the current path. */
 export function strokeRibbon(c: Ctx, style: TrailStyle, color: string): void {
@@ -179,9 +179,9 @@ export class Renderer {
   }
   /** Paper sparks thrown back from a boosting critter, more of them as it speeds up. */
   private sparks(e: Entity, dt: number): void {
-    if (Math.random() > dt * (14 + 30 * e.boost) || this.parts.length >= 300) return;
+    if (Math.random() > dt * (24 + 36 * e.boost) || this.parts.length >= 300) return;
     const a = e.angle + Math.PI + (Math.random() - 0.5) * 1.1, v = 90 + Math.random() * 120, R = CONFIG.VISUAL_RADIUS;
-    this.parts.push({ x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, spin: 8, life: 0.45, max: 0.45, size: 4 + e.boost * 4, color: boostColor(e.boost), shape: 'star' });
+    this.parts.push({ x: e.x + Math.cos(a) * R, y: e.y + Math.sin(a) * R, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, spin: 8, life: 0.45, max: 0.45, size: 5 + e.boost * 5, color: boostColor(e.boost), shape: 'star' });
   }
   confetti(x: number, y: number): void { for (let i = 0; i < 5; i++) this.burst(x + (Math.random() - 0.5) * 300, y + (Math.random() - 0.5) * 300, PALETTE[i * 2], 'star', 34, 1.8); }
   pop(text: string, x: number, y: number, color = '#5A4660', size = 22): void { this.pops.push({ text, x, y, life: 1.1, color, size }); }
@@ -204,7 +204,7 @@ export class Renderer {
     for (const p of this.pops) { p.life -= dt; p.y -= 42 * dt; }
     this.pops = this.pops.filter((p) => p.life > 0);
 
-    if (!this.calm && dt > 0) for (const e of eng.state.entities) if (e.alive && e.boost > 0) this.sparks(e, dt);
+    if (!this.calm && dt > 0) for (const e of eng.state.entities) if (e.alive && (e.boost > 0 || e.edgeSec > 0)) this.sparks(e, dt);
 
     const regions = this.refresh(eng), ghostTurf = ghost ? this.refresh(ghost)[1] : undefined;
     for (const v of views) {

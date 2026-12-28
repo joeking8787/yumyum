@@ -39,9 +39,9 @@ const tests = {
   async ghost() {
     const p = await open([1100, 720]);
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
-    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.2\./);
+    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.3\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
-    await p.fill('#code', 'YUM.1' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
+    await p.fill('#code', 'YUM.2' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
     await p.fill('#code', code.slice(0, -4)); await p.click('text=Race this code'); assert.ok(await p.isVisible('#err'));
     await p.click('[data-act=ghost-race]'); await p.waitForTimeout(1800); assert.match(await p.textContent('#h-race'), /ghost: \d/); await shot(p, 'race');
     await crash(p); await p.waitForSelector('text=/ghost/i'); const s = await saved(p); assert.equal(s.multiplayer.savedGhosts.length, 1); assert.equal(s.progression.trophies >= 0, true);

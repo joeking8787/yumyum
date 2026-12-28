@@ -47,6 +47,7 @@ export class Sfx {
   }
   boop(own: boolean): void { this.tone(own ? 420 : 620, 0, 0.2, 'square', 0.13, own ? 110 : 190); this.puff(0.45, 1600); }
   crown(): void { [784, 988, 1175].forEach((f, i) => this.tone(f, i * 0.07, 0.3, 'triangle', 0.3)); }
+  boost(): void { this.tone(330, 0, 0.35, 'triangle', 0.28, 990); }
   victory(): void {
     [[523, 659, 784], [587, 740, 880], [659, 831, 988], [784, 988, 1175, 1568]].forEach((ch, i) => ch.forEach((f) => this.tone(f, i * 0.2, i === 3 ? 1.1 : 0.3, 'triangle', 0.24)));
   }

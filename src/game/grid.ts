@@ -121,7 +121,8 @@ export class Grid {
 
   /**
    * Closes a loop: stamps the trail and own turf as barriers, floods the exterior from the
-   * rim (4-connected, so an 8-connected Bresenham line is watertight), and claims the rest.
+   * rim, and claims the rest. The trail steps side to side only, never corner to corner, because
+   * squares that meet at a corner are drawn apart and a strip of them would look dotted.
    * Returns the number of cells gained.
    */
   capture(id: number, trail: readonly Vec2[]): number {
@@ -184,7 +185,7 @@ export class Grid {
       this.mark[y0 * this.n + x0] = 1;
       if (x0 === x1 && y0 === y1) return;
       const e2 = 2 * err;
-      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 >= dy) { err += dy; x0 += sx; if (e2 <= dx) this.mark[y0 * this.n + x0] = 1; }
       if (e2 <= dx) { err += dx; y0 += sy; }
     }
   }
