@@ -6,6 +6,7 @@ import type { Stick } from '../input/dualPointer';
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
+export const keyCount = (n: number): string => `${n} ${n === 1 ? 'key' : 'keys'}`;
 /** Toasts appear one at a time so a big match end stays readable. */
 export class Toasts {
   private queue: string[] = [];
@@ -37,7 +38,7 @@ export class Hud {
     this.info = info; this.timer = 0;
     this.root.hidden = false;
     this.root.className = `hud${info.duo ? ' duo' : ''}${info.flip ? ' flip' : ''}`;
-    this.root.innerHTML = `<div class="score"><b id="h-pct"></b><span id="h-sub"></span></div>
+    this.root.innerHTML = `<div class="score"><b id="h-pct"></b><span id="h-sub"></span><span id="h-keys"></span></div>
       ${info.duo ? '<div class="p2score"><b id="h-pct2"></b><span id="h-sub2"></span></div>' : ''}
       <div class="clock" id="h-clock"></div><div class="race" id="h-race" hidden></div><ol class="board" id="h-board"></ol>
       <canvas id="mini" width="224" height="224"></canvas>
@@ -50,7 +51,7 @@ export class Hud {
   hide(): void { this.root.hidden = true; }
   dropTip(): void { document.getElementById('h-tip')?.remove(); }
 
-  update(eng: Engine, dt: number, sticks: (Stick | null)[], race?: string): void {
+  update(eng: Engine, dt: number, sticks: (Stick | null)[], race?: string, keys?: { spot: Vec2 | null; won: number } | null): void {
     $('h-sticks').innerHTML = sticks.map((s) => (s ? `<div class="stick" style="left:${s.ox}px;top:${s.oy}px"><i style="transform:translate(${s.x - s.ox}px,${s.y - s.oy}px)"></i></div>` : '')).join('');
     this.timer -= dt;
     if (this.timer > 0) return;
@@ -61,6 +62,7 @@ export class Hud {
       $(`h-pct${n}`).textContent = e.alive ? `${eng.pct(id).toFixed(1)}%` : 'Resting';
       $(`h-sub${n}`).textContent = `${this.info.duo ? `${e.name} · ` : ''}${eng.score(e)} points · ${e.kills} ${e.kills === 1 ? 'boop' : 'boops'}`;
     });
+    $('h-keys').textContent = keys?.won ? keyCount(keys.won) : '';
     const left = Math.max(0, Math.ceil(eng.limit - s.elapsedSec)), clock = $('h-clock');
     clock.textContent = eng.limit ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
     clock.className = left <= 10 ? 'clock low' : 'clock';
@@ -70,10 +72,10 @@ export class Hud {
       if (!rows.includes(me)) rows[4] = me;
       $('h-board').innerHTML = rows.map((e) => `<li class="${e.id === this.info.me ? 'me' : ''}"><i style="background:${e.color}"></i><span>${rank.indexOf(e) + 1}. ${esc(e.name)}</span><b>${eng.pct(e.id).toFixed(1)}</b></li>`).join('');
     }
-    this.minimap(eng);
+    this.minimap(eng, keys?.spot);
   }
 
-  private minimap(eng: Engine): void {
+  private minimap(eng: Engine, key?: Vec2 | null): void {
     const img = this.image, { cells, extent } = eng.grid;
     if (!img) return;
     for (let i = 0; i < cells.length; i++) {
@@ -84,6 +86,12 @@ export class Hud {
     const g = $<HTMLCanvasElement>('mini').getContext('2d')!, S = CONFIG.MINIMAP_SIZE_PX * 2;
     g.drawImage(this.map, 0, 0, S, S);
     const at = (p: Vec2): [number, number] => [(p.x / extent + 1) * S / 2, (p.y / extent + 1) * S / 2];
+    if (key) {
+      // A diamond, so it can't be taken for the crown wearer's dot.
+      const [x, y] = at(key);
+      g.beginPath(); g.moveTo(x, y - 13); g.lineTo(x + 11, y); g.lineTo(x, y + 13); g.lineTo(x - 11, y); g.closePath();
+      g.lineJoin = 'round'; g.strokeStyle = '#8A5F1C'; g.lineWidth = 6; g.stroke(); g.fillStyle = '#FFD257'; g.fill();
+    }
     for (const e of eng.state.entities) {
       if (!e.alive || !(e.isPlayer || eng.state.crownId === e.id)) continue;
       g.beginPath(); g.arc(...at(e), e.isPlayer ? 8 : 6, 0, 7); g.fillStyle = e.isPlayer ? '#4E3B54' : '#F2B53C'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();

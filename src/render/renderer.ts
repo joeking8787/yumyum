@@ -48,7 +48,7 @@ interface Particle { x: number; y: number; vx: number; vy: number; rot: number; 
 interface Pop { text: string; x: number; y: number; life: number; color: string; size: number; }
 interface Prop { x: number; y: number; s: number; rot: number; c: number; }
 
-function shapePath(c: Ctx, s: FxShape, r: number): void {
+export function shapePath(c: Ctx, s: FxShape, r: number): void {
   c.beginPath();
   if (s === 'heart') { c.moveTo(0, r); c.bezierCurveTo(-r * 1.6, -r * 0.2, -r * 0.7, -r * 1.3, 0, -r * 0.45); c.bezierCurveTo(r * 0.7, -r * 1.3, r * 1.6, -r * 0.2, 0, r); }
   else if (s === 'star') { for (let i = 0; i < 10; i++) { const q = i % 2 ? r * 0.45 : r, a = i * TAU / 10 - TAU / 4; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } }
@@ -59,6 +59,20 @@ function shapePath(c: Ctx, s: FxShape, r: number): void {
   else if (s === 'firework') { for (let i = 0; i < 16; i++) { const q = i % 2 ? r * 0.28 : i % 4 ? r * 0.75 : r * 1.1, a = i * TAU / 16; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } }
   else { c.moveTo(0, -r); c.lineTo(r * 0.9, r * 0.7); c.lineTo(-r * 0.9, r * 0.7); }
   c.closePath();
+}
+
+/** A chunky paper key, pointing down, about `r` px tall each way. */
+export function drawKey(c: Ctx, r: number): void {
+  const w = r * 0.3;
+  c.save(); c.lineJoin = 'round'; c.beginPath();
+  c.moveTo(0, -r); c.lineTo(r * 0.55, -r * 0.72); c.lineTo(r * 0.55, -r * 0.2); c.lineTo(w / 2, r * 0.08);
+  c.lineTo(w / 2, r * 0.38); c.lineTo(r * 0.48, r * 0.38); c.lineTo(r * 0.48, r * 0.6); c.lineTo(w / 2, r * 0.6); c.lineTo(w / 2, r * 0.76); c.lineTo(r * 0.38, r * 0.76); c.lineTo(r * 0.38, r); c.lineTo(-w / 2, r);
+  c.lineTo(-w / 2, r * 0.08); c.lineTo(-r * 0.55, -r * 0.2); c.lineTo(-r * 0.55, -r * 0.72); c.closePath();
+  c.moveTo(0, -r * 0.68); c.lineTo(-r * 0.24, -r * 0.46); c.lineTo(0, -r * 0.24); c.lineTo(r * 0.24, -r * 0.46); c.closePath();
+  c.strokeStyle = '#8A5F1C'; c.lineWidth = r * 0.42; c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = r * 0.24; c.stroke();
+  c.fillStyle = '#F2B53C'; c.fill('evenodd');
+  c.clip('evenodd'); c.fillStyle = '#FFD66B'; c.beginPath(); c.moveTo(-r, -r); c.lineTo(r * 0.1, -r); c.lineTo(-r * 0.05, r); c.lineTo(-r, r); c.fill();
+  c.restore();
 }
 
 const boostColor = (b: number): string => (b < 1 / 3 ? '#4FA8E8' : b < 2 / 3 ? '#FFD257' : '#FF7FB0');
@@ -192,7 +206,7 @@ export class Renderer {
   bump(): void { this.shake = this.calm ? 0 : 1; }
   fxOf(e: Entity): FxShape { return this.styles.get(e.id)?.fx ?? critter(e.creatureId).fx; }
 
-  draw(eng: Engine, views: View[], alpha: number, dt: number, ghost?: Engine): void {
+  draw(eng: Engine, views: View[], alpha: number, dt: number, ghost?: Engine, key?: Vec2 | null): void {
     const c = this.ctx;
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 4);
@@ -226,6 +240,7 @@ export class Renderer {
         c.setLineDash([14, 10]); c.lineWidth = 4; c.strokeStyle = shade(ghost.entity(1).color, -0.3); c.globalAlpha = 0.45; c.stroke(ghostTurf); c.setLineDash([]); c.globalAlpha = 1;
       }
       this.rim(eng);
+      if (key && seen(key.x, key.y)) this.key(key);
       for (const e of eng.state.entities) if (e.alive && e.trail.length) this.ribbon(e, eng, alpha);
       if (ghost) { c.globalAlpha = 0.45; for (const e of ghost.state.entities.slice(0, 1)) if (e.alive) { this.ribbon(e, ghost, alpha); this.actor(e, ghost, alpha, cam.zoom, 0.45); } c.globalAlpha = 1; }
       for (const e of eng.state.entities) if (e.alive && seen(e.x, e.y)) this.actor(e, eng, alpha, cam.zoom);
@@ -319,6 +334,15 @@ export class Renderer {
       c.lineJoin = 'round'; c.lineWidth = 3.5; c.strokeStyle = shade(e.color, -0.24); c.stroke(p);
       c.save(); c.translate(0, 2.2); c.lineWidth = 1.6; c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke(p); c.restore();
     }
+  }
+
+  private key(at: Vec2): void {
+    const c = this.ctx, lift = this.calm ? 0 : Math.sin(this.time * 3) * 5, glow = this.calm ? 0.5 : 0.5 + Math.sin(this.time * 3) * 0.15;
+    c.save(); c.translate(at.x, at.y);
+    c.globalAlpha = glow; c.fillStyle = '#FFE9A8'; c.beginPath(); for (let i = 0; i < 16; i++) { const a = i * TAU / 16 + (this.calm ? 0 : this.time * 0.4), q = i % 2 ? 30 : 46; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.fill(); c.globalAlpha = 1;
+    c.fillStyle = 'rgba(90,70,96,.22)'; c.beginPath(); c.ellipse(0, 26, 13 - lift * 0.4, 5, 0, 0, 7); c.fill();
+    c.translate(0, -4 - lift); c.rotate(0.22); drawKey(c, 21);
+    c.restore();
   }
 
   private rim(eng: Engine): void {

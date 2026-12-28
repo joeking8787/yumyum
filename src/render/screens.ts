@@ -1,13 +1,15 @@
+import { CONFIG } from '../game/config';
 import { LEAGUE_IDS, MAP_SIZES, MODES, PLAYER_COUNTS, botsForSeed } from '../game/engine';
 import type { GameModeId, SaveDataV2 } from '../game/types';
 import { LEAGUES, leagueFor, prestige, xpToNext, type Rewards } from '../meta/progression';
 import { clockFrozen, questInfo } from '../meta/quests';
 import { isOldChallenge } from '../ghosts/replay';
 import { ACHIEVEMENTS, THEMES } from '../meta/unlocks';
-import { OUTFITS, type Outfit } from '../meta/outfits';
-import { REWARDS } from '../meta/cabinet';
-import { ROSTER, critter, drawCritter, type Critter } from './creatures';
-import { esc } from './hud';
+import { OUTFITS, type Outfit, type OutfitId } from '../meta/outfits';
+import { REWARDS, ownsReward, type Reward } from '../meta/cabinet';
+import { PALETTE, ROSTER, critter, drawCritter, shade, type Critter } from './creatures';
+import { drawKey, shapePath, strokeRibbon } from './renderer';
+import { esc, keyCount } from './hud';
 
 /* Pure HTML builders. Clicks are handled in app.ts through data-act and data-v. */
 const btn = (act: string, label: string, cls = '', v = '', extra = ''): string => `<button class="btn ${cls}" data-act="${act}" data-v="${esc(v)}" ${extra}>${label}</button>`;
@@ -37,7 +39,7 @@ export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): st
 }
 
 const cap = (v: string): string => v[0].toUpperCase() + v.slice(1);
-export type BookTab = 'critters' | 'style' | 'arenas' | 'badges';
+export type BookTab = 'critters' | 'style' | 'arenas' | 'badges' | 'keys';
 const STYLE_NAMES: Record<string, string> = { dots: 'Dots', washi: 'Washi tape', ticks: 'Ticks', zigzag: 'Zigzag', stitch: 'Stitches', dash: 'Feather dash', confetti: 'Confetti', puffs: 'Puffs', glow: 'Glow', rainbow: 'Rainbow' };
 const nice = (id: string): string => STYLE_NAMES[id] ?? cap(id);
 type StyleKey = 'skin' | 'pattern' | 'trail' | 'fx';
@@ -53,8 +55,21 @@ function progress(s: SaveDataV2, o: Outfit): string {
   const best = s.feats[o.feat], percent = o.feat === 'pct' || o.feat === 'loop';
   return percent ? `${(Math.floor(best * 10) / 10).toFixed(1)}% of ${o.target}%` : `${Math.floor(best)} of ${o.target}`;
 }
+const ARENA_COLORS: Record<string, string> = { meadow: '#BFE8D4,#FAF6EE', candy: '#FFCFE0,#FFF7F2', starry: '#8C82C9,#F4F0FA', beach: '#96DCEB,#FBF1DD', moonlit: '#4F6C96,#E9EFF7' };
+const swatch = (id: string): string => { const [sky, floor] = ARENA_COLORS[id].split(','); return `<div class="swatch" style="background:radial-gradient(circle at 50% 110%,${floor} 62%,#fff 63% 68%,${sky} 69%)"></div>`; };
+
+function cabinet(s: SaveDataV2): string {
+  const have = s.progression.keys, done = REWARDS.every((r) => ownsReward(s, r));
+  const row = (r: Reward): string => {
+    const own = ownsReward(s, r), short = r.keys - have;
+    const art = r.kind === 'theme' ? swatch(r.id) : `<canvas data-prize="${r.id}" width="172" height="172"></canvas>`;
+    const end = own ? '<b>Yours</b>' : btn('buy-reward', short > 0 ? `${short} more to go` : 'Unlock', 'butter', r.id, short > 0 ? 'disabled' : '');
+    return `<div class="quest prize ${own ? 'done' : ''}" data-reward="${r.id}">${art}<div><b>${r.name}</b><small>${keyCount(r.keys)}</small></div>${end}</div>`;
+  };
+  return `<div class="line"><div><b>You have ${keyCount(have)}</b><small>${done ? `The cabinet is empty. Each new key becomes ${CONFIG.INK_PER_SPARE_KEY} Ink.` : 'Gold keys turn up in matches from the main menu. Close a loop around one to win it.'}</small></div></div>${REWARDS.map(row).join('')}`;
+}
 export function bookScreen(s: SaveDataV2, tab: BookTab): string {
-  const u = s.unlocks, names: Record<BookTab, string> = { critters: 'Critters', style: 'Style', arenas: 'Arenas', badges: 'Badges' };
+  const u = s.unlocks, names: Record<BookTab, string> = { critters: 'Critters', style: 'Style', arenas: 'Arenas', badges: 'Badges', keys: 'Keys' };
   const tabs = `<div class="tabs">${(Object.keys(names) as BookTab[]).map((t) => `<button class="chip" data-act="tab" data-v="${t}" ${pressed(t === tab)}>${names[t]}</button>`).join('')}</div>`;
   let body: string;
   if (tab === 'critters') {
@@ -77,10 +92,10 @@ export function bookScreen(s: SaveDataV2, tab: BookTab): string {
       ? `<button class="chip" data-act="style" data-v="outfit:${o.id}" ${pressed(s.selected.outfit === o.id)}>${o.name}</button>`
       : `<button class="chip shut" data-v="outfit:${o.id}" disabled>${o.name}<small>${o.how}</small><small><b>${progress(s, o)}</b></small></button>`)).join('')}</div></div>`;
     body = `<div class="try"><canvas id="look" width="680" height="330" role="img" aria-label="Your critter with these choices"></canvas><div class="picks">${outfits}${group('Colour', 'skin', u.skins)}${group('Turf pattern', 'pattern', u.patterns)}${group('Ribbon', 'trail', u.trails)}${group('Burst', 'fx', u.victoryFx)}<p>Outfits are earned in matches from the main menu. Keys open a few extras, and new critters bring the rest. Mix them however you like.</p></div></div>`;
-  } else if (tab === 'arenas') {
-    const look: Record<string, string> = { meadow: '#BFE8D4,#FAF6EE', candy: '#FFCFE0,#FFF7F2', starry: '#8C82C9,#F4F0FA', beach: '#96DCEB,#FBF1DD', moonlit: '#4F6C96,#E9EFF7' };
+  } else if (tab === 'keys') body = cabinet(s);
+  else if (tab === 'arenas') {
     body = `<div class="album">${THEMES.map((t) => {
-      const own = u.themes.includes(t.id), art = `<div class="swatch" style="background:radial-gradient(circle at 50% 110%,${look[t.id].split(',')[1]} 62%,#fff 63% 68%,${look[t.id].split(',')[0]} 69%)"></div>`;
+      const own = u.themes.includes(t.id), art = swatch(t.id);
       return own ? `<button class="card" data-act="theme" data-v="${t.id}" ${pressed(s.selected.theme === t.id)}>${art}<b>${t.name}</b></button>` : `<div class="card locked">${art}<b>${t.name}</b><small>${t.ink ? '' : t.how}</small>${t.ink ? btn('buy-theme', `${t.ink} Ink`, 'butter', t.id, s.progression.ink < t.ink ? 'disabled' : '') : ''}</div>`;
     }).join('')}</div>`;
   } else {
@@ -155,18 +170,35 @@ export function scanScreen(title: string, text: string, back: string): string {
     <div><b>No camera?</b> Paste the code instead.</div><textarea id="code" rows="2" spellcheck="false" placeholder="Paste it here" aria-label="Code"></textarea><div class="row">${btn('scan-paste', 'Use this code', 'mint')}</div>`, back);
 }
 
-export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keepGoing: number; share: boolean; again: string; }
+export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keys?: number; keepGoing: number; share: boolean; again: string; }
 export function endScreen(e: EndInfo): string {
   const r = e.rewards;
   return `<div class="dim"><section class="sheet" style="max-width:480px" role="dialog" aria-label="${esc(e.title)}"><div class="body" style="padding-top:24px">
     <h2 class="mid" style="font-size:30px;font-weight:900;line-height:1.1">${esc(e.title)}</h2><p class="big">${e.pct.toFixed(1)}%</p><p class="mid">${esc(e.sub)}</p>
-    ${r ? `<div class="gains"><span class="stat"><i class="gem"></i><b>+${r.ink}</b> Ink</span><span class="stat"><b>+${r.xp}</b> XP</span>${r.trophies ? `<span class="stat"><i class="medal" style="background:#f2b53c"></i><b>${r.trophies > 0 ? '+' : ''}${r.trophies}</b></span>` : ''}</div>
+    ${r ? `<div class="gains"><span class="stat"><i class="gem"></i><b>+${r.ink}</b> Ink</span><span class="stat"><b>+${r.xp}</b> XP</span>${r.trophies ? `<span class="stat"><i class="medal" style="background:#f2b53c"></i><b>${r.trophies > 0 ? '+' : ''}${r.trophies}</b></span>` : ''}${e.keys ? `<span class="stat"><canvas data-prize="key" width="44" height="44"></canvas><b>+${keyCount(e.keys)}</b></span>` : ''}</div>
     <div class="pay">${r.lines.map(([l, n]) => `<span>${l} +${n}</span>`).join('')}</div>` : ''}
     <div class="row">${btn('again', e.again, 'go', '', 'id="primary"')}</div>
     <div class="row">${e.keepGoing ? btn('revive', `Keep going (${e.keepGoing} left)`, 'mint') : ''}${e.share ? btn('share', 'Share as a ghost', 'lav') : ''}${btn('quit', 'Menu')}</div></div></section></div>`;
 }
 export const pauseScreen = (note = ''): string => `<div class="dim"><section class="sheet" style="max-width:380px" role="dialog" aria-label="Paused"><div class="body" style="padding-top:24px">
   <h2 class="mid" style="font-size:30px;font-weight:900">${note || 'Paused'}</h2>${note ? '' : `<div class="row">${btn('resume', 'Keep playing', 'go', '', 'id="primary"')}</div><div class="row">${btn('quit', 'End match')}</div>`}</div></section></div>`;
+
+/** Paints the Key Cabinet's pictures, and the key itself. */
+export function paintPrizes(root: HTMLElement): void {
+  root.querySelectorAll<HTMLCanvasElement>('canvas[data-prize]').forEach((el) => {
+    const c = el.getContext('2d')!, id = el.dataset.prize!, S = el.width;
+    const pal = (who: string, outfit?: OutfitId): void => { c.translate(S / 2, S * 0.56); drawCritter(c, critter(who), S * 0.29, { t: 0, turn: 0, blink: false, squash: 0, flip: false, crown: false, outfit }); };
+    c.clearRect(0, 0, S, S); c.save();
+    if (id === 'key') { c.translate(S / 2, S / 2); drawKey(c, S * 0.4); }
+    else if (id === 'comet') { c.scale(2, 2); c.beginPath(); c.moveTo(S * 0.06, S * 0.36); c.bezierCurveTo(S * 0.18, S * 0.02, S * 0.3, S * 0.48, S * 0.44, S * 0.12); strokeRibbon(c, 'comet', PALETTE[3]); }
+    else if (id === 'firework') [[0.42, 0.55, 0.32, 5], [0.78, 0.25, 0.17, 4], [0.8, 0.78, 0.13, 3]].forEach(([x, y, r, col]) => {
+      c.save(); c.translate(S * x, S * y); shapePath(c, 'firework', S * r); c.fillStyle = PALETTE[col]; c.fill(); c.strokeStyle = shade(PALETTE[col], -0.24); c.lineWidth = 3; c.stroke(); c.restore();
+    });
+    else if (id === 'wizard') pal('cat', 'wizard');
+    else pal(id);
+    c.restore();
+  });
+}
 
 /** Paints every critter thumbnail on screen. Locked ones become silhouettes. */
 export function paintThumbs(root: HTMLElement, t: number, skin?: string): void {

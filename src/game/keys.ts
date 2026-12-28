@@ -35,7 +35,7 @@ export class KeyHunt {
       if (owner !== WALL) return null;
       this.spot = null; this.due = now;      // the shrinking wall reached it
     }
-    if (this.won >= this.max || now < this.due) return null;
+    if (this.won >= this.max || now < this.due || !this.eng.entity(this.me).alive) return null;
     this.spot = this.find();
     if (this.spot) return 'appeared';
     this.due = now + 1;

@@ -24,6 +24,7 @@ To put it on a phone, open the site once, then choose Add to Home Screen. After 
 - **Edge boost:** ride the arena's edge and you start to speed up in under half a second, to 40% faster after 1.6. Leave the edge and it fades over two seconds.
 - **Last one standing:** in Shrinking Zone, one critter can own the whole arena before the clock runs out. That counts as a full clear.
 - **Outfits:** headwear earned by a feat in one match from the main menu. It changes nothing but looks, and a friend on another phone sees the critter without it. The crown replaces it while worn.
+- **Keys:** a gold key appears 20 seconds into a match from the main menu, and again 45 seconds after each one is won, up to three. Blitz has one, at 10 seconds. Close a loop around it, or boop whoever holds that ground. They stay yours after a knock-out. Six rewards in the Sticker Book cost 40 keys in total, and after that each spare key is worth 25 Ink.
 - **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
 - **Map and players:** Small, Medium and Large are 50%, 75% and 100% of each mode's width. Giant Arena has its own size. Smaller maps pay less for turf and clears. Auto picks the number of players from the league and the map.
 - **Winning a match:** a 100% clear, or first place when a timed mode ends.

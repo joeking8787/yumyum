@@ -65,6 +65,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .body { overflow-y: auto; padding: 6px 20px 24px; touch-action: pan-y; overscroll-behavior: contain; display: grid; gap: 16px; align-content: start; }
 .dim { background: rgba(78,59,84,.24); display: grid; }
 .tabs { display: flex; flex: none; gap: 8px; padding: 2px 20px 12px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+/* All five fit on the narrowest phone, so none is hidden off the side. */
+.tabs .chip { flex: 1 1 auto; padding: 8px 4px; font-size: clamp(13px, 3.9vw, 16px); }
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
 .card { border: 3px solid transparent; border-radius: 18px; background: color-mix(in srgb, var(--c, #eee) 38%, #fff); padding: 8px 8px 12px; text-align: center; display: grid; justify-items: center; gap: 2px; align-content: start; font-weight: 600; }
 .card canvas { width: 86px; height: 86px; }
@@ -76,6 +78,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .line { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .line > div { flex: 1; } .line small { display: block; color: var(--soft); font-size: 14px; }
 .quest { background: #fbf1ea; border-radius: 16px; padding: 12px 14px; display: grid; gap: 8px; }
+.prize { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; } .prize canvas, .prize .swatch { width: 64px; height: 64px; } .prize small { display: block; color: var(--soft); font-size: 14px; } .prize .btn:disabled { opacity: 1; box-shadow: none; background: #efe8e4; color: var(--soft); }
+.stat canvas { width: 22px; height: 22px; }
 .quest .bar { width: 100%; height: 12px; } .quest.done { background: #dff5ea; } .quest.done .bar i { background: #5fbf97; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .dot { width: 44px; height: 44px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--line); padding: 0; }
@@ -109,6 +113,7 @@ textarea, input[type=text] { width: 100%; font-size: 16px; font-weight: 600; bor
 .board li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .board li.me { font-weight: 900; } .board b { font-variant-numeric: tabular-nums; font-weight: 800; }
 .score { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); }
 .score b, .p2score b { font-size: 34px; font-weight: 900; line-height: 1; display: block; font-variant-numeric: tabular-nums; -webkit-text-stroke: 5px rgba(255,255,255,.9); paint-order: stroke fill; }
+#h-keys { display: block; color: #8a5f1c; }
 .score span, .p2score span { font-size: 14px; font-weight: 800; -webkit-text-stroke: 3px rgba(255,255,255,.9); paint-order: stroke fill; }
 .clock { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; -webkit-text-stroke: 5px rgba(255,255,255,.9); paint-order: stroke fill; }
 .clock.low { color: #d4483f; }

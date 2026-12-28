@@ -2,10 +2,12 @@ import { Sfx } from './audio/sfx';
 import { CONFIG } from './game/config';
 import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, type GameEvent, type HumanSpec } from './game/engine';
 import type { BotPreset } from './game/ai';
+import { KeyHunt } from './game/keys';
 import { quantize } from './game/prng';
 import type { Entity, GameModeId, MapSize, PatternId, SaveDataV2 } from './game/types';
 import { GhostPlayer, Recorder, decodeChallenge, encodeChallenge, isOldChallenge, toBase64Url, type GhostChallengeCode } from './ghosts/replay';
 import { Controls } from './input/controls';
+import { REWARDS, buyReward } from './meta/cabinet';
 import { applyMatch, leagueFor, type MatchResult, type Rewards } from './meta/progression';
 import { rollover } from './meta/quests';
 import { buy, checkUnlocks } from './meta/unlocks';
@@ -29,6 +31,7 @@ interface Session {
   kind: Kind; eng: Engine; me: number; mode: GameModeId; seed: number; players: number;
   cams: [Camera, Camera];
   rec: Recorder | null; endTick: number;
+  keys: KeyHunt | null;      // only in matches from the main menu
   ghost: GhostPlayer | null; code: GhostChallengeCode | null;
   revived: boolean; deaths: number; bestLoop: number; bestPct: number; hadCrown: boolean; crownBoops: number;
   linger: number;            // seconds of play left after the match is decided, or -1
@@ -110,7 +113,7 @@ export class App {
     this.scanner?.stop(); this.scanner = null;
     this.screen = name; this.ui.innerHTML = html;
     if (name === 'end') this.hud.dropTip();
-    S.paintThumbs(this.ui, 0);
+    S.paintThumbs(this.ui, 0); S.paintPrizes(this.ui);
     document.getElementById('primary')?.focus({ preventScroll: true });
   }
   private refresh(): void {
@@ -154,6 +157,7 @@ export class App {
       case 'pick': set(() => { save.activeCreatureId = v; }); break;
       case 'buy': if (buy(save, 'critter', v)) { this.sfx.coin(); this.toasts.add(`${critter(v).name} joined your sticker book!`); set(() => { save.activeCreatureId = v; }); } break;
       case 'buy-theme': if (buy(save, 'theme', v)) { this.sfx.coin(); set(() => { save.selected.theme = v; }); } break;
+      case 'buy-reward': if (buyReward(save, v)) { this.sfx.coin(); this.toasts.add(`${REWARDS.find((r) => r.id === v)!.name} is yours!`); set(() => {}); } break;
       case 'theme': set(() => { save.selected.theme = v; }); break;
       case 'style': { const i = v.indexOf(':'); set(() => { save.selected[v.slice(0, i) as 'skin'] = v.slice(i + 1); }); break; }
       case 'sound': set(() => { t.soundOn = !t.soundOn; }); break;
@@ -255,7 +259,7 @@ export class App {
       this.r.styles.set(extra.me ?? 1, this.styles());
     }
     return {
-      kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, players: 0, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
+      kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, players: 0, cams: [new Camera(), new Camera()], rec: null, endTick: 0, keys: null, ghost: null, code: null,
       revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, crownBoops: 0, linger: -1, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
     };
   }
@@ -274,7 +278,8 @@ export class App {
   private startSolo(): void {
     this.commit();
     const seed = makeSeed(leagueFor(this.save.progression.trophies), Math.random()), { mapSize: size, players } = this.save.settings;
-    this.begin(this.session('solo', new Engine({ mode: this.mode, size, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode, players, size) }), { players, rec: new Recorder() }));
+    const eng = new Engine({ mode: this.mode, size, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode, players, size) });
+    this.begin(this.session('solo', eng, { players, rec: new Recorder(), keys: new KeyHunt(eng, 1) }));
   }
   private race(text: string): void {
     if (isOldChallenge(text)) { this.error(OLD_GHOST); return; }
@@ -414,11 +419,11 @@ export class App {
     }
     const cur = this.s, views = this.views(cur, dt);
     this.r.names = cur.kind !== 'attract';
-    this.r.draw(cur.eng, views, this.acc / DT, this.paused ? 0 : dt * slow, cur.ghost?.engine);
+    this.r.draw(cur.eng, views, this.acc / DT, this.paused ? 0 : dt * slow, cur.ghost?.engine, cur.keys?.spot);
     if (cur.kind !== 'attract') {
       const g = cur.ghost, race = g && cur.code ? `${cur.code.name}’s ghost: ${g.finalPct.toFixed(1)}% · ${g.score()} points${g.done ? ' (finished)' : ''}` : undefined;
       const sticks = this.screen ? [] : cur.kind === '2p' ? [this.input.dual.sticks[1], this.input.dual.sticks[2]] : [this.input.stick];
-      this.hud.update(cur.eng, dt, sticks, race);
+      this.hud.update(cur.eng, dt, sticks, race, cur.keys);
     }
     const look = document.getElementById('look') as HTMLCanvasElement | null;
     if (look) drawLook(look.getContext('2d')!, look.width, look.height, { ...this.look(), ...this.styles() }, this.r.calm ? 0 : this.time);
@@ -483,6 +488,9 @@ export class App {
     }
     eng.step();
     this.handle(eng.takeEvents());
+    const spot = s.keys?.spot, found = s.keys?.step();
+    if (found === 'appeared') this.toasts.add('A key has appeared! Look for the gold diamond on the map.');
+    if (found === 'won' && spot) { this.sfx.coin(); this.r.pop('Key!', spot.x, spot.y - 30, '#8A5F1C', 34); this.toasts.add('You won a key!'); }
     if (eng.limit && s.kind !== 'attract') {
       const left = Math.ceil(eng.limit - eng.state.elapsedSec);
       if (left !== this.lastSecond && left <= 5 && left > 0) this.sfx.tick();
@@ -563,7 +571,7 @@ export class App {
     const { s } = this, e = s.eng.entity(s.me);
     return {
       kind, mode: s.mode, size: s.eng.opts.size ?? 'large', pct: s.bestPct, kills: e.kills, score: s.eng.score(e, s.bestPct), clear100, deaths: s.deaths, won, hadCrown: s.hadCrown,
-      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me], keys: 0,
+      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me], keys: s.keys?.won ?? 0,
     };
   }
   /** Banks the pending result, once. */
@@ -591,7 +599,7 @@ export class App {
     const left = s.kind === 'solo' && s.eng.state.phase === 'playing' ? CONTINUES - s.deaths + 1 : 0;
     // While "Keep going" is open, show what stopping now would pay without banking it.
     const rewards = left > 0 ? applyMatch(structuredClone(this.save), res, Date.now()) : this.commit();
-    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keepGoing: left, share: !!this.shareCode, again: 'Play again' }));
+    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keys: rewards?.lines.some((l) => l[0] === 'Spare keys') ? 0 : res.keys, keepGoing: left, share: !!this.shareCode, again: 'Play again' }));
   }
 
   private endVersus(reason: string): void {

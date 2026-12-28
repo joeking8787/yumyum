@@ -150,13 +150,16 @@ tests.setup = async () => {
 tests.keys = async () => {
   const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, progression: { keys: 4 }, unlocks: { modes: ['blitz'] } }));
   await p.click('text=Stickers'); await p.click('[data-act=tab][data-v=keys]'); assert.match(await p.textContent('.body'), /You have 4 keys/);
-  const row = (id) => p.locator(`[data-reward=${id}]`); assert.match(await row('phoenix').textContent(), /10 more to go/); assert.ok(await row('phoenix').locator('button').isDisabled()); await shot(p, 'keys');
+  const row = (id) => p.locator(`[data-reward=${id}]`); assert.match(await row('phoenix').textContent(), /10 more to go/);
+  for (const w of [320, 390]) { await p.setViewportSize({ width: w, height: 844 }); const b = await p.locator('[data-act=tab][data-v=keys]').boundingBox(); assert.ok(b.x + b.width <= w - 8, `Keys tab hidden at ${w}`); } assert.ok(await row('phoenix').locator('button').isDisabled()); await shot(p, 'keys');
   await row('comet').locator('button').click(); assert.match(await p.textContent('.body'), /You have 1 key(?!s)/); assert.match(await row('comet').textContent(), /Yours/); assert.match(await row('phoenix').textContent(), /13 more to go/);
   await p.click('[data-act=tab][data-v=style]'); await p.click('[data-v="trail:comet"]'); assert.equal(await p.getAttribute('[data-v="trail:comet"]', 'aria-pressed'), 'true');
   const save = await p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2'))); assert.equal(save.progression.keys, 1); assert.equal(save.selected.trail, 'comet');
-  await p.click('.sheet header button, [aria-label=Back]'); await p.click('[data-v=blitz]');
+  await p.click('.sheet header button'); await p.click('[data-v=blitz]');
   for (let go = 0; ; go++) {
-    await p.click(go ? 'text=Play again' : 'text=Play'); await p.keyboard.down('ArrowRight'); const seen = await p.waitForSelector('text=A key has appeared!', { timeout: 14000 }).catch(() => null); await p.keyboard.up('ArrowRight');
+    if (go) await p.waitForSelector('#primary', { timeout: 60000 }); await p.click(go ? 'text=Play again' : 'text=Play'); let seen = false;
+    // Small circles stay on home turf, where nobody can boop you.
+    for (let i = 0; i < 90 && !seen; i++) { const key = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][i % 4]; await p.keyboard.down(key); await p.waitForTimeout(130); await p.keyboard.up(key); seen = await p.locator('text=A key has appeared').count() > 0; if (await p.locator('#primary').count()) break; }
     if (seen) break; assert.ok(go < 2, 'no key message in three matches');
   }
   await p.waitForTimeout(300); await shot(p, 'key-match');

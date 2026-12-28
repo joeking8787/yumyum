@@ -47,3 +47,7 @@ test('keys never change the match', () => {
   const play = (withKeys) => { const e = new Engine({ mode: 'classic', seed: 105, humans: [human], bots: botsForSeed(105, 'classic') }), k = new KeyHunt(e, 1); for (let i = 0; i < 3600; i++) { e.step(); if (withKeys) k.step(); } return [...e.grid.counts]; };
   assert.deepEqual(play(true), play(false));
 });
+test('no key appears while the player is knocked out', () => {
+  const { e, k } = start(); until(e, k, 19); e.entity(1).alive = false; for (let i = 0; i < 300; i++) { e.step(); assert.equal(k.step(), null); }
+  e.entity(1).alive = true; assert.equal(k.step(), 'appeared');
+});
