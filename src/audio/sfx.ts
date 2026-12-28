@@ -1,4 +1,5 @@
 import hallelujahUrl from './voices/hallelujah.mp3';
+import heyUrl from './voices/hey.mp3';
 import yumUrl from './voices/yum.mp3';
 
 const PENTATONIC = [0, 2, 4, 7, 9];
@@ -18,11 +19,11 @@ export class Streak {
 }
 const vary = (f: number, by = 0.04): number => f * (1 + (Math.random() * 2 - 1) * by);
 
-type Clip = 'yum' | 'hallelujah';
+type Clip = 'yum' | 'hallelujah' | 'hey';
 
 interface Hiss { gain: GainNode; band: BiquadFilterNode; level: number; }
 
-/** Everything but the two voices is synthesised. Nothing plays until the first tap unlocks the AudioContext. */
+/** Everything but the voices is synthesised. Nothing plays until the first tap unlocks the AudioContext. */
 export class Sfx {
   on = true;
   private ctx: AudioContext | null = null;
@@ -38,7 +39,7 @@ export class Sfx {
   private readonly clips: Partial<Record<Clip, AudioBuffer>> = {};
   /** Settles once the recordings are ready to play. */
   ready: Promise<unknown> = Promise.resolve();
-  private lastVictory = -Infinity;
+  private song: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private readonly streak = new Streak();
 
   unlock(): void {
@@ -57,11 +58,11 @@ export class Sfx {
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.glide = this.hiss(2600, 0.7); this.wind = this.hiss(400, 0.9);
       this.ambient(this.wantHum);
-      this.ready = Promise.all([this.load('yum', yumUrl), this.load('hallelujah', hallelujahUrl)]);
+      this.ready = Promise.all([this.load('yum', yumUrl), this.load('hallelujah', hallelujahUrl), this.load('hey', heyUrl)]);
     } catch { this.ctx = null; }
   }
   /** Quiets everything while the game is hidden. */
-  sleep(): void { this.asleep = true; void this.ctx?.suspend().catch(() => undefined); }
+  sleep(): void { this.hush(); this.asleep = true; void this.ctx?.suspend().catch(() => undefined); }
 
   // ---- building blocks -------------------------------------------------------
 
@@ -102,14 +103,14 @@ export class Sfx {
   }
   /** The body of a hit: a quick drop, pitched high enough for phone speakers. */
   private thump(at: number, vol: number, f = 260): void { this.tone(f, at, 0.1, 'triangle', vol, f / 3.2, 0.002); this.paper(at, 0.008, vol * 0.7, 3200); }
-  /** Plays a recording. False means it hasn't loaded, so the caller can fall back. */
-  private play(clip: Clip, at: number, vol: number, rate = 1): boolean {
+  /** Plays a recording. Null means it hasn't loaded, so the caller can fall back. */
+  private play(clip: Clip, at: number, vol: number, rate = 1): { source: AudioBufferSourceNode; gain: GainNode } | null {
     const now = this.now(), buffer = this.clips[clip];
-    if (now === null || !buffer) return false;
-    const s = this.ctx!.createBufferSource(), g = this.ctx!.createGain();
-    s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = vol;
-    s.connect(g).connect(this.out!); s.start(now + at);
-    return true;
+    if (now === null || !buffer) return null;
+    const source = this.ctx!.createBufferSource(), gain = this.ctx!.createGain();
+    source.buffer = buffer; source.playbackRate.value = rate; gain.gain.value = vol;
+    source.connect(gain).connect(this.out!); source.start(now + at);
+    return { source, gain };
   }
   private async load(clip: Clip, url: string): Promise<void> {
     try { this.clips[clip] = await this.ctx!.decodeAudioData(await (await fetch(url)).arrayBuffer()); } catch { /* the game plays on without it */ }
@@ -130,6 +131,7 @@ export class Sfx {
 
   /** Call every frame with how many of this device's critters are drawing and their best boost, or nothing while paused. */
   motion(drawing?: number, boost = 0): void {
+    if (!this.on) this.hush();
     const now = this.now(), live = now !== null && drawing !== undefined;
     this.level(this.glide, live && drawing > 0 ? 0.008 : 0, 2600);
     this.level(this.wind, live ? boost * 0.12 : 0, 350 + boost * 1100);
@@ -154,21 +156,27 @@ export class Sfx {
       this.crackle(0, 0.3, 14, 1.1, 1200, 4200); this.tone(vary(330), 0.03, 0.42, 'triangle', 0.6, 75, 0.015);
       return;
     }
-    if (who === 'win') { this.thump(0, 0.8); this.pop(0, vary(520), 0.4); this.yum(); this.crackle(0.02, 0.2, 7, 0.4, 3000, 6500); return; }
+    if (who === 'win') { this.thump(0, 0.8); this.pop(0, vary(520), 0.4); this.play('yum', 0.02, 1, vary(1, 0.04)); this.crackle(0.02, 0.2, 7, 0.4, 3000, 6500); return; }
     this.thump(0, 0.22); this.pop(0, vary(420), 0.3); this.crackle(0.04, 0.2, 4, 0.2, 3000, 6500);
   }
-  /** "Yum yum!": one recorded "yum" sped up into a tiny voice, the second one higher. */
-  private yum(): void {
-    const tune = vary(1, 0.05);
-    this.play('yum', 0.02, 1.1, 1.55 * tune); this.play('yum', 0.34, 1.1, 1.8 * tune);
-  }
-  crown(): void { [784, 988, 1175, 1568].forEach((f, i) => { this.marimba(i * 0.075, f, 0.55, 0.5); this.thump(i * 0.075, 0.25, 380); }); }
-  /** A choir sings "Hallelujah!" */
+  /** "Hey!", with no thump, because it would swallow the H. */
+  crown(): void { if (!this.play('hey', 0, 1.1)) this.chimes(); }
+  /** Stands in for a recording that hasn't loaded. */
+  private chimes(): void { [784, 988, 1175, 1568].forEach((f, i) => { this.marimba(i * 0.075, f, 0.55, 0.5); this.thump(i * 0.075, 0.25, 380); }); }
+  /** The "Hallelujah!" song, about 7 seconds. */
   victory(): void {
-    const now = this.now();
-    if (now === null || now - this.lastVictory < 3) return;     // a full clear and the result screen both ask for it
-    this.lastVictory = now;
-    if (this.play('hallelujah', 0, 1.3)) this.thump(0, 0.6, 220); else this.crown();
+    if (this.now() === null || this.song) return;               // a full clear and the result screen both ask for it
+    const song = this.song = this.play('hallelujah', 0, 1);
+    if (!song) { this.chimes(); return; }
+    this.thump(0, 0.5, 220);
+    song.source.onended = () => { if (this.song === song) this.song = null; };
+  }
+  /** Fades the song out early, for a new match or when sound is switched off. */
+  hush(): void {
+    if (!this.song || !this.ctx) return;
+    const { source, gain } = this.song, t = this.ctx.currentTime;
+    this.song = null;
+    gain.gain.setTargetAtTime(0, t, 0.06); source.stop(t + 0.4);
   }
   tap(): void { this.pop(0, vary(760), 0.8); this.thump(0, 0.4, 420); }
   coin(): void { this.thump(0, 0.35, 480); for (const [f, at] of [[1568, 0], [2093, 0.075]]) { this.tone(f, at, 0.28, 'sine', 0.42); this.tone(f * 2.76, at, 0.09, 'sine', 0.16); } }

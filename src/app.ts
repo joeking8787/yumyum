@@ -256,6 +256,7 @@ export class App {
     return this.session('attract', new Engine({ mode: 'classic', seed: Math.floor(Math.random() * 1e9), humans: [], bots: DIFFICULTY_BOTS.hard, limit: 0 }));
   }
   private begin(s: Session): void {
+    this.sfx.hush();
     this.s = s;
     const tip = this.save.gamesPlayed < 2 && (s.kind === 'solo' || s.kind === 'ghost');
     this.tipTime = tip ? 7 : 0;
