@@ -23,13 +23,14 @@
 | Drawing a ribbon | Very quiet paper glide until home |
 | Capturing | Paper snap, then soft pops: more and deeper for bigger loops |
 | Capturing again within 6 seconds | The pops start one note higher, up to 7 |
-| Booping a critter | Juicy pop with paper confetti; quieter when it is someone else's |
+| Booping a critter | A tiny voice says "Yum yum!" over a pop; just a quiet pop when it is someone else's |
 | Getting booped | Soft crumple and a falling "bwomp" |
 | Edge boost | Airy whoosh that rises with speed |
-| Crown and victory | Marimba-style chimes |
+| Crown | Marimba-style chimes |
+| Victory | A four-part choir sings "Hallelujah!" to Handel's tune (public domain) |
 | Buttons, coins, countdown | Bubble tap, clink, wooden tick |
 
-Repeated sounds vary slightly in pitch. Pausing silences the glide and whoosh, and resuming does not replay the peel.
+Every hit has a short thump for punch, and a soft ceiling stops loud moments clipping. Repeated sounds vary slightly in pitch. Pausing silences the glide and whoosh, and resuming does not replay the peel.
 
 ## Checks
 
