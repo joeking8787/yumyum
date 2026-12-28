@@ -6,6 +6,7 @@ import type { Entity, GameModeId, PatternId, SaveDataV2 } from './game/types';
 import { GhostPlayer, Recorder, decodeChallenge, encodeChallenge, isOldChallenge, toBase64Url, type GhostChallengeCode } from './ghosts/replay';
 import { Controls } from './input/controls';
 import { applyMatch, leagueFor, type MatchResult, type Rewards } from './meta/progression';
+import { LABEL_MAX, apart, cleanFace, cleanName, ensureFaces, faceFor, randomFace, withPart, type FacePart } from './meta/faces';
 import { rollover } from './meta/quests';
 import { buy, checkUnlocks } from './meta/unlocks';
 import { drawQr, encodeQr } from './net/qr';
@@ -62,7 +63,8 @@ export class App {
   private peer: Peer | null = null;
   private scanner: Scanner | null = null;
   private onCode: ((text: string) => boolean) | null = null;
-  private friend = 'cat';
+  private friend = { creatureId: 'cat', name: '', face: '' };
+  private editing: { who: 1 | 2; tab: S.FaceTab; back: string } = { who: 1, tab: 'shape', back: 'menu' };
 
   constructor() {
     const l = loadSave(this.store);
@@ -70,6 +72,8 @@ export class App {
     if (l.notice) this.toasts.add(l.notice);
     rollover(this.save, Date.now());
     checkUnlocks(this.save);
+    // Keep a new face at once, or it would differ on the next visit.
+    if (ensureFaces(this.save)) this.persist();
     this.applySettings();
     this.r.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.s = this.attract();
@@ -81,6 +85,15 @@ export class App {
       this.sfx.unlock(); this.sfx.tap();
       this.act(b.dataset.act!, b.dataset.v ?? '');
     });
+    // Saves the name as it is typed, but tidies the box only afterwards so typing is never interrupted.
+    const named = (e: Event): void => {
+      const el = e.target as HTMLInputElement;
+      if (el.id !== 'name') return;
+      const name = cleanName(el.value);
+      this.save.profile[el.dataset.who === '2' ? 'name2' : 'name'] = name; this.persist();
+      if (e.type === 'change') el.value = name;
+    };
+    document.addEventListener('input', named); document.addEventListener('change', named);
     document.addEventListener('keydown', (e) => {
       this.sfx.unlock();
       if (e.code === 'Escape' || (e.code === 'KeyP' && !(e.target instanceof HTMLTextAreaElement))) { if (this.screen === '') this.pause(); else if (this.screen === 'pause') this.act('resume', ''); }
@@ -128,6 +141,7 @@ export class App {
       case 'book': this.show(name, S.bookScreen(save, this.tab)); break;
       case 'quests': this.show(name, S.questScreen(save, Date.now())); break;
       case 'settings': this.show(name, S.settingsScreen(save)); break;
+      case 'face': this.show(name, S.faceScreen(save, this.editing.tab, this.editing.who, this.editing.back)); break;
       case 'air': this.show(name, S.airScreen()); break;
       case 'duo': if (!save.unlocks.unlockedCreatures.includes(this.air.p2) || this.air.p2 === save.activeCreatureId) this.nextP2(); this.show(name, S.duoScreen(save, this.air)); break;
       case 'ghosts': this.show(name, S.ghostScreen(save)); break;
@@ -147,6 +161,13 @@ export class App {
         const own = ROSTER.filter((c) => save.unlocks.unlockedCreatures.includes(c.id)), i = own.findIndex((c) => c.id === save.activeCreatureId);
         save.activeCreatureId = own[(i + Number(v) + own.length) % own.length].id;
         $('hero-name').textContent = critter(save.activeCreatureId).name; this.persist();
+        break;
+      }
+      case 'edit-face': this.editing = { who: v === '2' ? 2 : 1, tab: 'shape', back: this.screen }; this.go('face'); break;
+      case 'face-tab': this.editing.tab = v as S.FaceTab; this.refresh(); break;
+      case 'face': case 'face-random': {
+        const key = this.editing.who === 2 ? 'face2' : 'face', [part, i] = v.split(':');
+        set(() => { save.profile[key] = a === 'face' ? withPart(save.profile[key], part as FacePart, Number(i)) : randomFace(); });
         break;
       }
       case 'tab': this.tab = v as S.BookTab; this.go('book'); break;
@@ -175,7 +196,7 @@ export class App {
       case 'backup-load':
         try {
           const next = migrateSave(JSON.parse($<HTMLTextAreaElement>('backup').value));
-          set(() => { this.save = next; rollover(next, Date.now()); checkUnlocks(next); });
+          set(() => { this.save = next; rollover(next, Date.now()); checkUnlocks(next); ensureFaces(next); });
           this.toasts.add('Progress restored!');
         } catch { this.toasts.add('That isn’t a YumYum backup, so nothing was changed.'); }
         break;
@@ -226,13 +247,14 @@ export class App {
 
   // ---- starting matches ----------------------------------------------------
 
+  /** `name` is used when the player hasn't chosen one. */
   private look(name?: string): HumanSpec {
-    const c = critter(this.save.activeCreatureId), sel = this.save.selected;
-    return { name: name ?? c.name, creatureId: c.id, color: sel.skin === 'auto' ? c.color : sel.skin, pattern: sel.pattern === 'auto' ? c.pattern : sel.pattern as PatternId };
+    const c = critter(this.save.activeCreatureId), sel = this.save.selected, p = this.save.profile;
+    return { name: p.name || (name ?? c.name), face: p.face, creatureId: c.id, color: sel.skin === 'auto' ? c.color : sel.skin, pattern: sel.pattern === 'auto' ? c.pattern : sel.pattern as PatternId };
   }
-  private plain(id: string, not: string, name?: string): HumanSpec {
+  private plain(id: string, not: string, name: string, face: string): HumanSpec {
     const c = critter(id), color = c.color !== not ? c.color : PALETTE[(PALETTE.indexOf(c.color as typeof PALETTE[number]) + 4) % 9];
-    return { name: name ?? c.name, creatureId: c.id, color, pattern: c.pattern };
+    return { name, face, creatureId: c.id, color, pattern: c.pattern };
   }
 
   /** The parts of the player's look that only this device draws. */
@@ -277,7 +299,7 @@ export class App {
     this.begin(this.session('ghost', eng, { code, ghost: new GhostPlayer(code), rec: new Recorder() }));
   }
   private startDuo(): void {
-    const a = this.look(), b = this.plain(this.air.p2, a.color);
+    const a = this.look('Player 1'), { name2, face2 } = this.save.profile, b = this.plain(this.air.p2, a.color, apart(name2 || 'Player 2', a.name), face2);
     const eng = new Engine({ mode: this.air.mode, seed: Math.floor(Math.random() * 1e9), humans: [a, b], bots: DIFFICULTY_BOTS[this.save.settings.difficulty], humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
     this.begin(this.session('2p', eng));
   }
@@ -288,7 +310,7 @@ export class App {
   private newPeer(host: boolean): Peer {
     this.dropPeer();
     const p = this.peer = new Peer();
-    p.onOpen = () => { if (!host) p.control({ t: 'hello', v: NET_VERSION, creatureId: this.save.activeCreatureId }); };
+    p.onOpen = () => { if (!host) p.control(this.hello()); };
     p.onControl = (m) => { if (p === this.peer) this.control(m, host); };
     p.onData = (d) => { this.s.host?.receive(d, this.time); this.s.guest?.receive(d, this.time); };
     p.onState = (live) => { if (p === this.peer && !live && (this.s.kind === 'host' || this.s.kind === 'guest')) this.s.lost ||= 0.001; };
@@ -334,24 +356,31 @@ export class App {
     sc.start($<HTMLVideoElement>('cam'), found).catch(() => { if (this.scanner === sc) this.error('The camera is off or not allowed. Paste the code below instead.'); });
   }
 
+  private hello(): Control {
+    const { activeCreatureId: creatureId, profile: { name, face } } = this.save;
+    return { t: 'hello', v: NET_VERSION, creatureId, name, face };
+  }
   private control(m: Control, host: boolean): void {
     if ((m.t === 'hello' || m.t === 'start') && m.v !== NET_VERSION) { this.go('link'); this.error(OLD_PHONE); return; }
-    if (m.t === 'hello' && host) { this.friend = ROSTER.some((c) => c.id === m.creatureId) ? m.creatureId : 'cat'; this.startHost(); }
+    if (m.t === 'hello' && host) {
+      const creatureId = ROSTER.some((c) => c.id === m.creatureId) ? m.creatureId : 'cat', name = cleanName(m.name) || critter(creatureId).name;
+      this.friend = { creatureId, name, face: cleanFace(m.face) || faceFor(name) }; this.startHost();
+    }
     if (m.t === 'start' && !host) this.startGuest(m.roster);
     if (m.t === 'over' && this.s.guest) this.endVersus(m.reason);
     if (m.t === 'pause' && this.s.kind !== 'attract') { this.paused = m.on; if (m.on) this.show('hold', S.pauseScreen('Your friend paused')); else if (this.screen === 'hold') this.show('', ''); }
   }
   private startHost(): void {
-    const a = this.look(), b = this.plain(this.friend, a.color, critter(this.friend).name + (this.friend === a.creatureId ? ' 2' : '')), seed = Math.floor(Math.random() * 1e9);
+    const a = this.look(), f = this.friend, b = this.plain(f.creatureId, a.color, apart(f.name, a.name), f.face), seed = Math.floor(Math.random() * 1e9);
     const eng = new Engine({ mode: this.air.mode, seed, humans: [a, b], bots: DIFFICULTY_BOTS[this.save.settings.difficulty], humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
-    this.peer?.control({ t: 'start', v: NET_VERSION, roster: { mode: this.air.mode, seed, actors: eng.state.entities.map((e) => ({ name: e.name, creatureId: e.creatureId, color: e.color, pattern: e.pattern, human: e.isPlayer })) } });
+    this.peer?.control({ t: 'start', v: NET_VERSION, roster: { mode: this.air.mode, seed, actors: eng.state.entities.map((e) => ({ name: e.name, face: e.face, creatureId: e.creatureId, color: e.color, pattern: e.pattern, human: e.isPlayer })) } });
     const host = new HostLink(eng);
     host.lastHeard = this.time;
     this.begin(this.session('host', eng, { host }));
   }
   private startGuest(r: Roster): void {
     const okColor = (c: string): string => (/^#[0-9a-f]{6}$/i.test(c) ? c : PALETTE[0]);
-    const actors = r.actors.slice(0, 13).map((a) => ({ name: String(a.name).slice(0, 16), creatureId: critter(a.creatureId).id, color: okColor(a.color), pattern: a.pattern }));
+    const actors = r.actors.slice(0, 13).map((a) => ({ name: cleanName(a.name, LABEL_MAX) || critter(a.creatureId).name, face: cleanFace(a.face), creatureId: critter(a.creatureId).id, color: okColor(a.color), pattern: a.pattern }));
     if (!Object.hasOwn(MODES, r.mode) || actors.length < 2) return;
     const eng = new Engine({ mode: r.mode, seed: 1, humans: actors, bots: [], limit: r.mode === 'classic' ? DUO_SECONDS : undefined });
     // The host owns the arena: start blank and fill in from its snapshots.
@@ -578,7 +607,7 @@ export class App {
     const left = s.kind === 'solo' && s.eng.state.phase === 'playing' ? CONTINUES - s.deaths + 1 : 0;
     // While "Keep going" is open, show what stopping now would pay without banking it.
     const rewards = left > 0 ? applyMatch(structuredClone(this.save), res, Date.now()) : this.commit();
-    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keepGoing: left, share: !!this.shareCode, again: 'Play again' }));
+    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keepGoing: left, share: !!this.shareCode, again: 'Play again', faces: [{ face: s.eng.entity(1).face, ring: s.eng.entity(1).color }] }));
   }
 
   private endVersus(reason: string): void {
@@ -593,8 +622,8 @@ export class App {
     this.pending = this.result(duo ? '2p' : 'p2p', eng.state.phase === 'victory' && me.cellCount === eng.grid.total, !draw && win === me);
     if (!draw) this.sfx.victory();
     const rewards = this.commit();
-    const title = draw ? 'It’s a tie!' : duo ? `Player ${win.id} wins!` : win === me ? 'You win!' : `${win.name} wins!`;
-    this.show('end', S.endScreen({ title, pct: s.bestPct, score: 0, sub: `${reason.replace(/[.!]$/, '')} · ${a.name} ${sa.toLocaleString()} · ${b.name} ${sb.toLocaleString()}`, rewards, keepGoing: 0, share: false, again: s.kind === 'guest' ? 'Ask for a rematch' : 'Rematch' }));
+    const title = S.versusTitle(draw, duo, win === me, win.name);
+    this.show('end', S.endScreen({ title, pct: s.bestPct, score: 0, sub: `${reason.replace(/[.!]$/, '')} · ${a.name} ${sa.toLocaleString()} · ${b.name} ${sb.toLocaleString()}`, rewards, keepGoing: 0, share: false, again: s.kind === 'guest' ? 'Ask for a rematch' : 'Rematch', faces: [a, b].map((e) => ({ face: e.face, ring: e.color, name: e.name })) }));
   }
 
   private revive(): void {
@@ -615,7 +644,7 @@ export class App {
     if (s.kind === '2p') this.startDuo();
     else if (s.kind === 'ghost' && s.code) this.race(encodeChallenge(s.code));
     else if (s.kind === 'host' && this.peer) this.startHost();
-    else if (s.kind === 'guest' && this.peer) { this.peer.control({ t: 'hello', v: NET_VERSION, creatureId: this.save.activeCreatureId }); }
+    else if (s.kind === 'guest' && this.peer) this.peer.control(this.hello());
     else if (s.kind === 'host' || s.kind === 'guest') { this.leave(); this.go('link'); }
     else this.startSolo();
   }

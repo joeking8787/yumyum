@@ -32,11 +32,12 @@ export function unpackSdp(text: string, kind: 'offer' | 'answer'): string {
     ...hosts.split(';').map((h, i) => { const [ip, port] = h.split('~'); return `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${ip} ${port} typ host`; }), 'a=end-of-candidates', ''].join('\r\n');
 }
 
-export interface Roster { mode: GameModeId; seed: number; actors: { name: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
+export interface Roster { mode: GameModeId; seed: number; actors: { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
 /** Goes up whenever two phones on different builds could no longer share a match. */
 export const NET_VERSION = 2;
 export type Control =
-  | { t: 'hello'; v?: number; creatureId: string }
+  /** Older builds send no name or face, and ignore ours. */
+  | { t: 'hello'; v?: number; creatureId: string; name?: string; face?: string }
   | { t: 'start'; v?: number; roster: Roster }
   | { t: 'over'; reason: string }
   | { t: 'pause'; on: boolean };

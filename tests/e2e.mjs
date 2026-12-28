@@ -39,7 +39,7 @@ const tests = {
   async ghost() {
     const p = await open([1100, 720]);
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
-    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.2\./);
+    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.3\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
     await p.fill('#code', 'YUM.1' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
     await p.fill('#code', code.slice(0, -4)); await p.click('text=Race this code'); assert.ok(await p.isVisible('#err'));
@@ -81,7 +81,8 @@ const tests = {
     await p.click('text=Stickers'); for (const t of ['style', 'arenas', 'badges']) { await p.click(`[data-v=${t}]`); await shot(p, t); }
   },
   async link() {
-    const [a, b] = await Promise.all([open([420, 800]), open([420, 800])]);
+    const who = (name, face) => JSON.stringify({ version: 2, profile: { name, face } });
+    const [a, b] = await Promise.all([open([420, 800], {}, who('Joe', '0114612')), open([420, 800], {}, who('<b>Zoë</b>', '4520202'))]);
     for (const p of [a, b]) { await p.click('text=Airplane'); await p.click('[data-v=link]'); }
     await a.click('[data-act=host]'); await a.waitForSelector('text=Step 1'); await a.waitForFunction(() => document.querySelector('#code').value); const offer = await a.inputValue('#code'); console.log('  offer', offer.length, 'chars'); await shot(a, 'offer');
     await b.click('[data-act=join]'); await b.waitForSelector('#code'); await b.fill('#code', 'junk'); await b.click('text=Use this code'); assert.ok(await b.isVisible('#err')); await b.fill('#code', offer); await b.click('text=Use this code');
@@ -90,8 +91,11 @@ const tests = {
     await Promise.all([a, b].map((p) => p.waitForSelector('#h-pct', { state: 'visible', timeout: 15000 })));
     await b.keyboard.down('ArrowRight'); await b.waitForTimeout(700); await b.keyboard.up('ArrowRight'); await b.keyboard.down('ArrowDown'); await b.waitForTimeout(600); await b.keyboard.up('ArrowDown');
     await b.keyboard.down('ArrowLeft'); await b.waitForTimeout(1200); await b.keyboard.up('ArrowLeft'); await b.waitForTimeout(500);
-    const board = (p) => p.$$eval('#h-board li', (l) => l.map((x) => x.textContent.replace(/^\d+\. /, '')).sort().join('|')); console.log('  host ', await board(a), '\n  guest', await board(b)); await shot(a, 'host'); await shot(b, 'guest');
+    const board = (p) => p.$$eval('#h-board li', (l) => l.map((x) => x.textContent.replace(/^\d+\. /, '')).sort().join('|')); console.log('  host ', await board(a), '\n  guest', await board(b));
+    await shot(a, 'host'); await shot(b, 'guest');
     assert.match(await b.textContent('#h-clock'), /2:5\d/);
+    assert.match(await board(a), /Joe/); assert.match(await b.textContent('#h-board li.me span'), /<b>Zoë<\/b>$/);
+    assert.equal(await a.$('#h-board span b'), null);
     await a.keyboard.press('Escape'); await b.waitForSelector('text=Your friend paused'); await a.click('text=Keep playing'); await b.waitForFunction(() => !document.querySelector('.sheet'));
     await b.context().close(); await a.waitForSelector('text=/Looking for your friend/', { timeout: 9000 }); await a.waitForSelector('text=/bot took over/', { timeout: 9000 });
     assert.equal(await a.$('.sheet'), null); const t0 = await a.textContent('#h-clock'); await a.waitForTimeout(1500); assert.notEqual(await a.textContent('#h-clock'), t0, 'match carries on');
@@ -106,6 +110,19 @@ tests.versions = async () => {
   await b.click('[data-act=join]'); await b.fill('#code', offer); await b.click('text=Use this code'); await b.waitForSelector('text=Show your code'); const answer = await b.inputValue('#code');
   await a.click('[data-act=host-scan]'); await a.fill('#code', answer); await a.click('text=Use this code');
   await a.waitForSelector('text=/different versions of YumYum/'); assert.ok(await a.isVisible('[data-act=host]'));
+};
+/** A phone from before names existed still gets a match, and shows its critter's name. */
+tests.nameless = async () => {
+  const [a, b] = await Promise.all([open([420, 800], {}, JSON.stringify({ version: 2, profile: { name: 'Joe' } })), open([420, 800], {}, JSON.stringify({ version: 2, activeCreatureId: 'cat', profile: { name: 'Hidden' } }))]);
+  await b.evaluate(() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (d) { if (typeof d === 'string') { const m = JSON.parse(d); delete m.name; delete m.face; d = JSON.stringify(m); } send.call(this, d); }; });
+  await a.evaluate(() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (d) { if (typeof d === 'string') { window.__sent = JSON.parse(d); for (const x of window.__sent.roster?.actors ?? []) delete x.face; d = JSON.stringify(window.__sent); } send.call(this, d); }; });
+  for (const p of [a, b]) { await p.click('text=Airplane'); await p.click('[data-v=link]'); }
+  await a.click('[data-act=host]'); await a.waitForFunction(() => document.querySelector('#code')?.value); const offer = await a.inputValue('#code');
+  await b.click('[data-act=join]'); await b.fill('#code', offer); await b.click('text=Use this code'); await b.waitForSelector('text=Show your code'); const answer = await b.inputValue('#code');
+  await a.click('[data-act=host-scan]'); await a.fill('#code', answer); await a.click('text=Use this code');
+  await Promise.all([a, b].map((p) => p.waitForSelector('#h-pct', { state: 'visible', timeout: 15000 }))); await b.waitForTimeout(600);
+  assert.deepEqual(await a.evaluate(() => window.__sent.roster.actors.slice(0, 2).map((x) => x.name)), ['Joe', 'Cat']);
+  assert.match(await b.textContent('#h-board li.me span'), /Cat$/);
 };
 /** Ghosts kept from before the rules changed stay listed, but can't be raced. */
 tests.oldghost = async () => {
@@ -129,6 +146,37 @@ tests.outfits = async () => {
   await p.locator('.opts').last().scrollIntoViewIfNeeded(); await p.waitForTimeout(100); assert.ok(await p.evaluate(() => { const r = document.querySelector('#look').getBoundingClientRect(), b = document.querySelector('.body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom; }), 'preview stays in view'); await shot(p, 'style-scrolled');
   await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(200); await shot(p, 'style-wide');
   await p.click('.sheet >> text=Back'); await p.waitForTimeout(200); await shot(p, 'menu-outfit'); await p.click('text=Play'); await p.waitForTimeout(900); await shot(p, 'play-outfit');
+};
+/** A name and face made on the menu survive a reload and show up in a match. */
+tests.faces = async () => {
+  const p = await open([390, 844]), nasty = '<i>Pwasd</i>';
+  assert.match((await saved(p)).profile.face, /^\d{7}$/, 'everyone starts with a face');
+  await p.waitForSelector('text=Add your name'); await p.setViewportSize({ width: 360, height: 640 }); await shot(p, 'menu-face-small'); await p.setViewportSize({ width: 390, height: 844 }); await shot(p, 'menu-face'); await p.click('[data-act=edit-face]');
+  await p.click('#name'); await p.keyboard.type('  ' + nasty + 'zzzz'); assert.equal((await saved(p)).profile.name, nasty);
+  await p.keyboard.press('Tab'); assert.equal(await p.inputValue('#name'), nasty);
+  const before = await p.evaluate(() => document.querySelector('#face').toDataURL());
+  for (const t of ['shape', 'eyes', 'mouth', 'hair', 'colours']) { await p.click(`[data-act=face-tab][data-v=${t}]`); await shot(p, `face-${t}`); }
+  assert.ok(await p.evaluate(() => { const t = document.querySelector('.tabs.flush'); return t.scrollWidth <= t.clientWidth; }), 'every tab fits on a phone');
+  await p.click('[data-v="skin:5"]'); await p.click('[data-v="background:2"]'); await p.click('[data-act=face-tab][data-v=hair]'); await p.click('[data-v="hair:2"]');
+  assert.equal(await p.inputValue('#name'), nasty); assert.notEqual(await p.evaluate(() => document.querySelector('#face').toDataURL()), before);
+  assert.match((await saved(p)).profile.face, /^.5..2.2$/); await shot(p, 'face-mint');
+  await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'face-wide'); await p.click('text=Done'); await p.waitForTimeout(150); await shot(p, 'menu-face-wide');
+  await p.setViewportSize({ width: 390, height: 844 }); await p.reload(); await p.waitForSelector('text=Play');
+  assert.equal(await p.textContent('#me-name'), nasty); await p.click('text=Play'); await p.waitForTimeout(1200);
+  assert.ok((await p.textContent('#h-board li.me span')).endsWith(nasty)); assert.equal(await p.$('#h-board i'), null); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#h-board li.me')).boxShadow), 'none'); await shot(p, 'play-face');
+  await crash(p); await p.waitForSelector('.sheet canvas[data-face]'); await shot(p, 'end-face'); await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'end-face-wide'); await p.setViewportSize({ width: 390, height: 844 });
+  await p.click('text=Share as a ghost'); const code = await p.inputValue('#code'); await p.click('.sheet >> text=Back'); await p.fill('#code', code); await p.click('text=Race this code');
+  await p.waitForFunction((n) => document.querySelector('#h-race')?.textContent.startsWith(n), nasty); await shot(p, 'race-face');
+};
+/** Two players on one screen each have a name, and the result uses it. */
+tests.duo = async () => {
+  const p = await open([1100, 720], {}, JSON.stringify({ version: 2, profile: { name: 'Joe' } }));
+  await p.click('text=Airplane'); await p.click('text=Set up'); await p.click('[data-act=edit-face][data-v="2"]'); await p.fill('#name', 'joe'); await p.click('text=Done');
+  await p.waitForSelector('text=Two players, one screen'); await shot(p, 'duo-names');
+  await p.click('[data-act=duo-start]'); await p.waitForTimeout(500); assert.match(await p.textContent('#h-sub'), /^Joe ·/); assert.match(await p.textContent('#h-sub2'), /^joe 2 ·/); await shot(p, 'duo-play');
+  await p.keyboard.down('KeyW'); await p.keyboard.down('ArrowUp'); await p.waitForTimeout(1500); await p.keyboard.up('KeyW'); await p.keyboard.up('ArrowUp');
+  for (let i = 0; i < 120 && !(await p.$('.sheet')); i++) { const w = ['KeyD', 'KeyS', 'KeyA', 'KeyW'][i % 4], k = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'][i % 4]; await p.keyboard.down(w); await p.keyboard.down(k); await p.waitForTimeout(390); await p.keyboard.up(w); await p.keyboard.up(k); }
+  const title = await p.textContent('.sheet h2'); assert.match(title, /^(Joe wins!|joe 2 wins!|It’s a tie!)$/); assert.equal((await p.$$('.sheet canvas[data-face]')).length, 2); await shot(p, 'duo-end');
 };
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */

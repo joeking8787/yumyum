@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FACE_COUNTS, apart, cleanFace, cleanName, ensureFaces, faceFor, randomFace, withPart } from '../src/meta/faces';
 import { defaultSave, migrateSave } from '../src/storage/save';
+import { versusTitle } from '../src/render/screens';
 import { Engine, botsForSeed } from '../src/game/engine';
 
 const valid = (f) => /^\d{7}$/.test(f) && [...f].every((d, i) => +d < FACE_COUNTS[i]);
@@ -45,4 +46,9 @@ test('names and faces never change a match', () => {
   assert.deepEqual(a.grid.cells, b.grid.cells);
   assert.deepEqual(a.state.entities.map((x) => [x.x, x.y, x.kills]), b.state.entities.map((x) => [x.x, x.y, x.kills]));
   for (const x of a.state.entities.slice(1)) assert.equal(x.face, faceFor(x.name));
+});
+test('two-player results name the winner', () => {
+  assert.equal(versusTitle(false, true, true, 'Joe'), 'Joe wins!'); assert.equal(versusTitle(false, true, false, 'Zoë'), 'Zoë wins!');
+  assert.equal(versusTitle(false, false, true, 'Joe'), 'You win!'); assert.equal(versusTitle(false, false, false, 'Zoë'), 'Zoë wins!');
+  assert.equal(versusTitle(true, true, true, 'Joe'), 'It’s a tie!');
 });

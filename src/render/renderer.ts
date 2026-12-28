@@ -4,6 +4,7 @@ import { Prng, TAU } from '../game/prng';
 import type { Entity, PatternId, Vec2 } from '../game/types';
 import type { OutfitId } from '../meta/outfits';
 import { PALETTE, SpriteCache, critter, drawCritter, shade, type FxShape, type TrailStyle } from './creatures';
+import { faceSprite } from './faces';
 import { facetTile, grainTile, patternTile, traceRegion } from './textures';
 
 type Ctx = CanvasRenderingContext2D;
@@ -358,10 +359,12 @@ export class Renderer {
       outfit: fade === 1 ? this.styles.get(e.id)?.outfit : undefined, // A ghost shares the player's id.
     }, zoom * this.dpr);
     c.restore();
-    if (this.names && (fade < 1 || !e.isPlayer || eng.humans().length > 1)) {
-      c.font = `700 ${11.5 / Math.min(1, zoom * 1.1)}px ${FONT}`; c.textAlign = 'center'; c.lineJoin = 'round';
-      const y = p.y + R * 1.5 + 12 / Math.min(1, zoom * 1.1);
-      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3.5; c.strokeText(e.name, p.x, y); c.fillStyle = '#5A4660'; c.fillText(e.name, p.x, y);
+    if (this.names) {
+      const k = 1 / Math.min(1, zoom * 1.1), size = 26 * k, gap = 4 * k;
+      c.font = `700 ${11.5 * k}px ${FONT}`; c.textAlign = 'left'; c.lineJoin = 'round';
+      const y = p.y + R * 1.5 + 12 * k, x = p.x - (size + gap + c.measureText(e.name).width) / 2, tx = x + size + gap;
+      c.drawImage(faceSprite(e.face, e.color, size * zoom * this.dpr), x, y - 4 * k - size / 2, size, size);
+      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 3.5; c.strokeText(e.name, tx, y); c.fillStyle = '#5A4660'; c.fillText(e.name, tx, y);
     }
   }
 
