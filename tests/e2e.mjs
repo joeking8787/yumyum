@@ -135,7 +135,8 @@ tests.setup = async () => {
   const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, unlocks: { modes: ['giant'] } }));
   const size = p.locator('[data-v=size]'), players = p.locator('[data-v=players]');
   assert.match(await size.textContent(), /Medium/); assert.match(await players.textContent(), /Auto \(6\)/); await shot(p, 'setup');
-  await size.click(); await size.click(); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /Auto \(4\)/);
+  // By keyboard, so each press must leave the button focused for the next.
+  await size.focus(); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /Auto \(4\)/);
   await players.click(); assert.match(await players.textContent(), /^Players4$/);
   await p.reload(); await p.waitForSelector('text=Play'); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /^Players4$/);
   await size.click(); await p.click('text=Play'); await p.waitForTimeout(400); assert.equal(await p.locator('#h-board li').count(), 4, 'four on the map, where Auto would show five'); await shot(p, 'small-map');

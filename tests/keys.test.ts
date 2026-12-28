@@ -51,3 +51,16 @@ test('no key appears while the player is knocked out', () => {
   const { e, k } = start(); until(e, k, 19); e.entity(1).alive = false; for (let i = 0; i < 300; i++) { e.step(); assert.equal(k.step(), null); }
   e.entity(1).alive = true; assert.equal(k.step(), 'appeared');
 });
+test('booping whoever holds the key wins it, even on the half that is freed', () => {
+  // side: how far past the key the turf's middle sits, seen from the winner. by: who does the booping.
+  for (const [side, by] of [[-40, 1], [40, 1], [40, 2]]) {
+    const { e, k } = start(2), lose = e.entity(3 - by), win = e.entity(by); until(e, k, 20.1);
+    const s = k.spot, L = Math.hypot(s.x, s.y), u = [-s.x / L, -s.y / L], n = [-u[1], u[0]], at = (d, m = 0) => ({ x: s.x + u[0] * (side + d) + n[0] * m, y: s.y + u[1] * (side + d) + n[1] * m });
+    if (by === 1) { e.grid.clear(2); e.grid.disc(2, at(0).x, at(0).y, 90); tick(e, k); assert.equal(k.won, 0); } else e.grid.clear(1), e.grid.disc(1, at(0).x + u[0] * 200, at(0).y + u[1] * 200, 60);
+    // The loser is out on a straight ribbon, and the winner drives across it.
+    lose.shieldTimer = win.shieldTimer = 0; Object.assign(lose, at(400)); lose.angle = Math.atan2(u[1], u[0]); e.target[lose.id] = lose.angle; lose.trail = Array.from({ length: 41 }, (_, i) => at(i * 10));
+    Object.assign(win, at(170, 40)); win.angle = Math.atan2(-n[1], -n[0]); e.target[win.id] = win.angle; win.trail = [];
+    let boop = false; for (let i = 0; i < 25; i++) { e.step(); const events = e.takeEvents(); boop ||= events.some((v) => v.t === 'kill' && v.id === lose.id && v.by === by); k.step(events); }
+    assert.ok(boop, 'the boop happened'); assert.equal(k.won, by === 1 ? 1 : 0, `side ${side}, by ${by}`);
+  }
+});

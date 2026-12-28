@@ -69,7 +69,8 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
     if (r.clear100) {
       p.wins100++;
       if (r.deaths === 0) p.zeroDeathWins++;
-      if (s.bestTimeTo100Sec === null || r.durSec < s.bestTimeTo100Sec) s.bestTimeTo100Sec = r.durSec;
+      if (r.size !== 'large' && r.mode !== 'giant') s.fastest[r.size] = Math.min(s.fastest[r.size] || Infinity, r.durSec);
+      else if (s.bestTimeTo100Sec === null || r.durSec < s.bestTimeTo100Sec) s.bestTimeTo100Sec = r.durSec;
     }
     s.highScorePct = Math.max(s.highScorePct, r.pct);
     s.highScorePoints = Math.max(s.highScorePoints, r.score);

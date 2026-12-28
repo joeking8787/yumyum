@@ -118,7 +118,11 @@ export class App {
   }
   private refresh(): void {
     const at = this.ui.querySelector('.body')?.scrollTop ?? 0, side = this.ui.querySelector('.modes')?.scrollLeft ?? 0;
+    const on = document.activeElement as HTMLElement | null, { act, v } = this.ui.contains(on) ? on!.dataset : ({} as DOMStringMap);
     this.go(this.screen);
+    // The buttons were just rebuilt, so put a keyboard or screen reader user back where they were.
+    const same = act ? [...this.ui.querySelectorAll<HTMLButtonElement>('[data-act]')].find((x) => !x.disabled && x.dataset.act === act && (x.dataset.v ?? '') === (v ?? '')) ?? this.ui.querySelector<HTMLElement>('.tabs [aria-pressed=true]') : null;
+    same?.focus({ preventScroll: true });
     const b = this.ui.querySelector('.body'), m = this.ui.querySelector('.modes');
     if (b) b.scrollTop = at;
     if (m) m.scrollLeft = side;
@@ -487,8 +491,9 @@ export class App {
       if (s.host && s.host.heading >= 0) eng.steer(2, s.host.heading);
     }
     eng.step();
-    this.handle(eng.takeEvents());
-    const spot = s.keys?.spot, found = s.keys?.step();
+    const events = eng.takeEvents();
+    this.handle(events);
+    const spot = s.keys?.spot, found = s.keys?.step(events);
     if (found === 'appeared') this.toasts.add('A key has appeared! Look for the gold diamond on the map.');
     if (found === 'won' && spot) { this.sfx.coin(); this.r.pop('Key!', spot.x, spot.y - 30, '#8A5F1C', 34); this.toasts.add('You won a key!'); }
     if (eng.limit && s.kind !== 'attract') {

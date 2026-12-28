@@ -92,7 +92,8 @@ export interface SaveDataV2 {
   highScorePoints: number;
   totalKills: number;
   gamesPlayed: number;
-  bestTimeTo100Sec: number | null;
+  bestTimeTo100Sec: number | null;                       // on a full-size map
+  fastest: Record<Exclude<MapSize, 'large'>, number>;   // the same on smaller maps, or 0
   activeCreatureId: string;
   selected: {
     skin: string;

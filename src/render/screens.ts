@@ -99,8 +99,8 @@ export function bookScreen(s: SaveDataV2, tab: BookTab): string {
       return own ? `<button class="card" data-act="theme" data-v="${t.id}" ${pressed(s.selected.theme === t.id)}>${art}<b>${t.name}</b></button>` : `<div class="card locked">${art}<b>${t.name}</b><small>${t.ink ? '' : t.how}</small>${t.ink ? btn('buy-theme', `${t.ink} Ink`, 'butter', t.id, s.progression.ink < t.ink ? 'disabled' : '') : ''}</div>`;
     }).join('')}</div>`;
   } else {
-    const best = s.bestTimeTo100Sec;
-    body = `<div class="gains"><span class="stat">Best turf <b>${s.highScorePct.toFixed(1)}%</b></span><span class="stat">Best score <b>${s.highScorePoints.toLocaleString()}</b></span><span class="stat">Boops <b>${s.totalKills}</b></span>${best ? `<span class="stat">Fastest 100% <b>${Math.floor(best / 60)}:${String(Math.floor(best % 60)).padStart(2, '0')}</b></span>` : ''}</div>
+    const fastest = ([['Small', s.fastest.small], ['Medium', s.fastest.medium], ['Large', s.bestTimeTo100Sec]] as const).map(([size, t]) => (t ? `<span class="stat">Fastest 100%, ${size} <b>${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}</b></span>` : '')).join('');
+    body = `<div class="gains"><span class="stat">Best turf <b>${s.highScorePct.toFixed(1)}%</b></span><span class="stat">Best score <b>${s.highScorePoints.toLocaleString()}</b></span><span class="stat">Boops <b>${s.totalKills}</b></span>${fastest}</div>
       ${ACHIEVEMENTS.map((a) => { const got = u.achievements.includes(a.id); return `<div class="quest ${got ? 'done' : ''}"><div class="line"><div><b>${a.name}</b><small>${a.how}</small></div>${got ? '<b>Earned</b>' : ''}</div></div>`; }).join('')}`;
   }
   return sheet('Sticker Book', body, 'menu', tabs);

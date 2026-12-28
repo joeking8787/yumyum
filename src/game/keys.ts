@@ -1,5 +1,5 @@
 import { CONFIG } from './config';
-import type { Engine } from './engine';
+import type { Engine, GameEvent } from './engine';
 import { Prng, TAU, dcos, dist, dsin } from './prng';
 import type { Vec2 } from './types';
 
@@ -15,6 +15,7 @@ export class KeyHunt {
   private readonly rng: Prng;
   private readonly max: number;
   private due: number;
+  private holder = 0;       // whose ground the key was on after the last step
 
   constructor(private readonly eng: Engine, private readonly me: number) {
     const blitz = eng.opts.mode === 'blitz';
@@ -23,12 +24,15 @@ export class KeyHunt {
     this.due = blitz ? CONFIG.KEY_FIRST_BLITZ_SEC : CONFIG.KEY_FIRST_SEC;
   }
 
-  /** Call once after each engine step. */
-  step(): 'appeared' | 'won' | null {
+  /** Call once after each engine step, with that step's events. */
+  step(events: GameEvent[] = []): 'appeared' | 'won' | null {
     const { grid, state } = this.eng, now = state.elapsedSec;
     if (this.spot) {
       const owner = grid.owner(this.spot.x, this.spot.y);
-      if (owner === this.me) {
+      // A boop wins only half the turf, but whoever boops the critter holding the key still gets it.
+      const taken = this.holder > 0 && this.holder !== this.me && this.eng.entity(this.me).alive && events.some((v) => v.t === 'kill' && v.by === this.me && v.id === this.holder);
+      this.holder = owner === WALL ? 0 : owner;
+      if (owner === this.me || taken) {
         this.spot = null; this.won++; this.due = now + CONFIG.KEY_NEXT_SEC;
         return 'won';
       }
@@ -37,7 +41,7 @@ export class KeyHunt {
     }
     if (this.won >= this.max || now < this.due || !this.eng.entity(this.me).alive) return null;
     this.spot = this.find();
-    if (this.spot) return 'appeared';
+    if (this.spot) { this.holder = grid.owner(this.spot.x, this.spot.y); return 'appeared'; }
     this.due = now + 1;
     return null;
   }

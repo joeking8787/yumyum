@@ -103,3 +103,10 @@ test('only matches from the main menu bank keys, and old saves start with none',
   const s = defaultSave(); applyMatch(s, R({ kind: 'ghost', keys: 2 }), at(1)); assert.equal(s.progression.keys, 0);
   assert.equal(migrateSave({ version: 2, progression: { ink: 5 } }).progression.keys, 0); assert.equal(migrateSave({ version: 2, progression: { keys: 7 } }).progression.keys, 7);
 });
+test('each map size keeps its own fastest clear, and an old record stays', () => {
+  const s = migrateSave({ version: 2, bestTimeTo100Sec: 250 }), clear = (size, durSec, mode = 'classic') => applyMatch(s, R({ size, mode, durSec, clear100: true, pct: 100 }), at(1));
+  clear('small', 80); clear('medium', 140); clear('small', 95);
+  assert.equal(s.bestTimeTo100Sec, 250); assert.deepEqual(s.fastest, { small: 80, medium: 140 });
+  clear('large', 240); assert.equal(s.bestTimeTo100Sec, 240); clear('small', 200, 'giant'); assert.equal(s.bestTimeTo100Sec, 200, 'Giant Arena counts as full size');
+  assert.deepEqual(migrateSave(JSON.parse(JSON.stringify(s))).fastest, { small: 80, medium: 140 });
+});

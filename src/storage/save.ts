@@ -11,7 +11,7 @@ export function localDate(ms: number): string {
 
 export function defaultSave(): SaveDataV2 {
   return {
-    version: 2, highScorePct: 0, highScorePoints: 0, totalKills: 0, gamesPlayed: 0, bestTimeTo100Sec: null, activeCreatureId: 'bunny',
+    version: 2, highScorePct: 0, highScorePoints: 0, totalKills: 0, gamesPlayed: 0, bestTimeTo100Sec: null, fastest: { small: 0, medium: 0 }, activeCreatureId: 'bunny',
     // 'auto' means "whatever the active critter wears".
     selected: { skin: 'auto', pattern: 'auto', trail: 'auto', fx: 'auto', outfit: 'none', theme: 'meadow' },
     progression: { ink: 0, keys: 0, xp: 0, level: 1, trophies: 0, league: 'paper', totalCrownSec: 0, wins100: 0, zeroDeathWins: 0, matchWins: 0 },
