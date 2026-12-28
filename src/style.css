@@ -42,10 +42,15 @@ button { cursor: pointer; touch-action: manipulation; }
 .chip[aria-pressed=true] { background: var(--butter); border-color: var(--ink); }
 .chip:disabled { color: var(--soft); background: #efe8e4; cursor: default; }
 .chip small { display: block; font-weight: 600; font-size: 13px; }
+.setup { display: flex; gap: 8px; } .setup .chip { min-width: 112px; padding: 5px 14px; line-height: 1.25; }
 .blurb { font-size: 15px; text-align: center; background: rgba(255,253,248,.85); border-radius: 12px; padding: 3px 14px; }
 .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 620px; width: 100%; margin: 0 auto; }
 .nav .btn { padding: 9px 4px; font-size: 15px; }
 .update { justify-self: center; margin-bottom: 10px; }
+@media (max-height: 640px) and (orientation: portrait) {
+  .hero { gap: 5px; } .hero .logo { font-size: 48px; } .picker canvas { width: 88px; height: 88px; } .side { gap: 5px; }
+  .menu .btn.go { min-height: 50px; padding: 8px 30px; }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-content: center; justify-items: center; }
   .hero .logo { grid-column: 1; font-size: 74px; } .hero .pick { grid-column: 1; } .hero .side { grid-column: 2; grid-row: 1 / span 2; }

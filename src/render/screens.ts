@@ -1,4 +1,4 @@
-import { LEAGUE_IDS, MODES } from '../game/engine';
+import { LEAGUE_IDS, MAP_SIZES, MODES, PLAYER_COUNTS, botsForSeed } from '../game/engine';
 import type { GameModeId, SaveDataV2 } from '../game/types';
 import { LEAGUES, leagueFor, prestige, xpToNext, type Rewards } from '../meta/progression';
 import { clockFrozen, questInfo } from '../meta/quests';
@@ -28,14 +28,17 @@ export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): st
       <p class="name" id="hero-name">${critter(s.activeCreatureId).name}</p></div>
       <div class="side">${btn('play', 'Play', 'go')}
       <div class="modes">${(Object.keys(MODES) as GameModeId[]).map((m) => { const open = s.unlocks.modes.includes(m); return `<button class="chip" data-act="mode" data-v="${m}" ${pressed(m === mode)} ${open ? '' : 'disabled'}>${MODES[m].name}${open ? '' : `<small>${LEAGUES[LEAGUE_IDS.indexOf(MODES[m].league)].name} League</small>`}</button>`; }).join('')}</div>
+      <div class="setup">${mode === 'giant' ? '<button class="chip" disabled>Map<small>Giant</small></button>' : `<button class="chip" data-act="setup-next" data-v="size">Map<small>${cap(s.settings.mapSize)}</small></button>`}
+        <button class="chip" data-act="setup-next" data-v="players">Players<small>${s.settings.players || `Auto (${botsForSeed(leagueFor(p.trophies), mode, 0, s.settings.mapSize).length + 1})`}</small></button></div>
       <p class="blurb">${MODES[mode].blurb}</p></div></div>
     <div>${update ? `<div class="row update">${btn('update', 'Update ready. Tap to reload', 'butter')}</div>` : ''}
     <nav class="nav">${btn('go', 'Stickers', 'berry', 'book')}${btn('go', 'Quests', 'mint', 'quests')}${btn('go', 'Airplane', 'sky', 'air')}${btn('go', 'Settings', 'lav', 'settings')}</nav></div></div>`;
 }
 
+const cap = (v: string): string => v[0].toUpperCase() + v.slice(1);
 export type BookTab = 'critters' | 'style' | 'arenas' | 'badges';
 const STYLE_NAMES: Record<string, string> = { dots: 'Dots', washi: 'Washi tape', ticks: 'Ticks', zigzag: 'Zigzag', stitch: 'Stitches', dash: 'Feather dash', confetti: 'Confetti', puffs: 'Puffs', glow: 'Glow', rainbow: 'Rainbow' };
-const nice = (id: string): string => STYLE_NAMES[id] ?? id[0].toUpperCase() + id.slice(1);
+const nice = (id: string): string => STYLE_NAMES[id] ?? cap(id);
 type StyleKey = 'skin' | 'pattern' | 'trail' | 'fx';
 const GIVES: Record<StyleKey, (c: Critter) => string> = { skin: (c) => c.color, pattern: (c) => c.pattern, trail: (c) => c.trail, fx: (c) => c.fx };
 /** Names the first critter that brings a style, without giving away a Secret one. */
@@ -119,7 +122,8 @@ export function airScreen(): string {
     ${card('Two phones', 'Connect over the same Wi-Fi or hotspot by scanning codes', 'Connect', 'link', 'sky')}
     <p class="mid">These matches earn up to 100 Ink each, and no trophies.</p>`);
 }
-const playOptions = (s: SaveDataV2, o: AirOptions): string => choice('Match', 'air-mode', [['classic', 'Classic, 3 minutes'], ['blitz', 'Blitz, 1 minute']], o.mode) + choice('Bots', 'difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], s.settings.difficulty);
+const playOptions = (s: SaveDataV2, o: AirOptions): string => choice('Match', 'air-mode', [['classic', 'Classic, 3 minutes'], ['blitz', 'Blitz, 1 minute']], o.mode) + choice('Bots', 'difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], s.settings.difficulty)
+  + choice('Map', 'map-size', MAP_SIZES.map((v) => [v, cap(v)]), s.settings.mapSize) + choice('Players, counting both of you', 'players', PLAYER_COUNTS.map((n) => [String(n), n ? String(n) : 'Auto']), String(s.settings.players));
 export function duoScreen(s: SaveDataV2, o: AirOptions): string {
   return sheet('Two players, one screen', `<div class="row"><div class="card" style="--c:${critter(s.activeCreatureId).color}"><canvas data-critter="${s.activeCreatureId}" data-own="1" width="172" height="172"></canvas><b>Player 1</b><small>W A S D, or the ${innerHeight > innerWidth ? 'bottom' : 'left'} half</small></div>
     <button class="card" style="--c:${critter(o.p2).color}" data-act="p2"><canvas data-critter="${o.p2}" data-own="1" width="172" height="172"></canvas><b>Player 2</b><small>Arrow keys, or the ${innerHeight > innerWidth ? 'top' : 'right'} half. Tap to change</small></button></div>

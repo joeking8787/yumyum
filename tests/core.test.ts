@@ -48,7 +48,7 @@ test('trail along the wall leaves no sliver', () => {
 });
 test('a lap of the wall at top boosted speed leaves no sliver', () => {
   // Ribbon points are up to 12 px apart at the fastest: a boosted Blitz critter.
-  for (const [n, R] of [[256, 1600], [256, 1200], [320, 2200]]) for (let phase = 0; phase < 12; phase++) {
+  for (const [n, R] of [[256, 1600], [256, 1200], [320, 2200], [192, 1200], [128, 800], [192, 900], [128, 600]]) for (let phase = 0; phase < 12; phase++) {
     const g = new Grid(n, R), lap = []; g.disc(1, R - 100, 0, 90);
     for (let d = phase; d < (R - 12) * Math.PI * 2 + 12; d += 11.9) lap.push({ x: Math.cos(d / (R - 12)) * (R - 12), y: Math.sin(d / (R - 12)) * (R - 12) });
     g.capture(1, lap); assert.equal(g.counts[1], g.total, `R ${R}, phase ${phase}`);
@@ -63,6 +63,32 @@ test('a ribbon between two pieces of turf becomes one unbroken strip', () => {
     const start = g.cells.indexOf(1), seen = new Set([start]), todo = [start];
     while (todo.length) { const i = todo.pop(); for (const j of [i - 1, i + 1, i - g.n, i + g.n]) if (g.cells[j] === 1 && !seen.has(j)) { seen.add(j); todo.push(j); } }
     assert.equal(seen.size, g.counts[1], `direction ${k}`);
+  }
+});
+test('map size scales the arena, and keeps squares the same size', () => {
+  const make = (mode, size) => new Engine({ mode, size, seed: 10, humans: [human], bots: [] });
+  assert.deepEqual(['small', 'medium', 'large', undefined].map((z) => make('classic', z).state.arenaRadius), [800, 1200, 1600, 1600]);
+  assert.equal(make('blitz', 'small').state.arenaRadius, 600);
+  assert.equal(make('giant', 'small').state.arenaRadius, 2200, 'Giant Arena has its own map');
+  for (const z of ['small', 'medium', 'large']) assert.equal(make('classic', z).grid.cell, 12.5);
+});
+test('Shrinking Zone ends sooner on a smaller map', () => {
+  const e = new Engine({ mode: 'shrink', size: 'small', seed: 10, humans: [human], bots: [] }); assert.equal(e.limit, 70);
+  for (let i = 0; i < 60 * 40; i++) { e.entity(1).x = e.entity(1).y = 0; e.step(); }
+  assert.ok(Math.abs(e.state.arenaRadius - 680) < 1);
+});
+test('the player count is honoured, and Auto suits the map and league', () => {
+  assert.equal(botsForSeed(10, 'classic').length, 6); assert.equal(botsForSeed(15, 'classic').length, 12);
+  assert.deepEqual(['small', 'medium', 'large'].map((z) => botsForSeed(10, 'classic', 0, z).length), [3, 5, 6]);
+  assert.deepEqual(['small', 'medium', 'large'].map((z) => botsForSeed(15, 'classic', 0, z).length), [6, 9, 12]);
+  for (const n of [4, 7, 10, 13]) for (const z of ['small', 'large']) for (const mode of ['classic', 'giant']) assert.equal(botsForSeed(14, mode, n, z).length, n - 1);
+  const four = botsForSeed(14, 'classic', 4); assert.ok(four.some((b) => b.aggression === 0.7) && four.some((b) => b.aggression === 0.4), 'keeps the league’s mix');
+});
+test('every critter gets a start on the busiest small map', () => {
+  for (let k = 0; k < 40; k++) {
+    const seed = k * 10 + 6, e = new Engine({ mode: k % 2 ? 'blitz' : 'classic', size: 'small', seed, humans: [human], bots: botsForSeed(seed, 'classic', 13, 'small') });
+    for (let i = 0; i < 120 && e.state.entities.some((x) => !x.alive); i++) e.step();
+    assert.equal(e.state.entities.filter((x) => e.grid.counts[x.id] > 0 || x.alive).length >= 12, true, `seed ${seed}`);
   }
 });
 test('capture is fast enough', () => {

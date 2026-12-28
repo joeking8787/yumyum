@@ -10,7 +10,7 @@ import { Engine, botsForSeed, makeSeed } from '../src/game/engine';
 import { decodeMatrix, encodeQr, scanQr } from '../src/net/qr';
 
 const at = (d, h = 12) => new Date(2026, 0, d, h).getTime();
-const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, crownBoops: 0, fullBoostSec: 0, ...o });
+const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, crownBoops: 0, fullBoostSec: 0, size: 'large', ...o });
 
 test('spec formulas', () => {
   const s = defaultSave(), r = applyMatch(s, R(), at(1));
@@ -70,4 +70,13 @@ test('a save from before outfits carries over', () => {
   assert.equal(s.progression.ink, 77); assert.equal(s.selected.outfit, 'none'); assert.deepEqual([...s.unlocks.outfits].sort(), ['acorn', 'explorer', 'flower']);
   old.selected.outfit = 'viking'; assert.equal(migrateSave(old).selected.outfit, 'none');
   s.selected.outfit = 'acorn'; assert.equal(migrateSave(JSON.parse(JSON.stringify(s))).selected.outfit, 'acorn');
+});
+test('smaller maps pay less for turf and clears, but the same for boops', () => {
+  const pay = (size, mode = 'classic') => { const s = defaultSave(), p = applyMatch(s, R({ size, mode, pct: 100, clear100: true, kills: 2 }), at(1)); return [...['Turf', 'Full clear', 'Boops'].map((l) => p.lines.find((x) => x[0] === l)[1]), p.trophies]; };
+  assert.deepEqual(pay('large'), [150, 120, 30, 374]); assert.deepEqual(pay('medium'), [120, 96, 30, 304]); assert.deepEqual(pay('small'), [90, 72, 30, 234]);
+  assert.deepEqual(pay('small', 'giant'), pay('large'));
+});
+test('match options load safely', () => {
+  const s = defaultSave(); assert.equal(s.settings.mapSize, 'medium'); assert.equal(s.settings.players, 0);
+  for (const [bad, good] of [[{ mapSize: 'huge', players: 99 }, ['medium', 0]], [{ mapSize: 'small', players: 10 }, ['small', 10]]]) { const t = migrateSave({ version: 2, settings: bad }).settings; assert.deepEqual([t.mapSize, t.players], good); }
 });

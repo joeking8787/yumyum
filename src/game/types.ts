@@ -3,6 +3,7 @@ import type { FeatId } from '../meta/outfits';
 
 export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
 export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
+export type MapSize = 'small' | 'medium' | 'large';
 export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown';
 
 /** The spec's eight patterns, plus the five extra ones its critter roster calls for. */
@@ -117,5 +118,7 @@ export interface SaveDataV2 {
     patternMode: boolean;
     controlMode: 'joystick' | 'drag';
     difficulty: 'easy' | 'normal' | 'hard';
+    mapSize: MapSize;
+    players: number;           // everyone on the map, or 0 to suit the map and league
   };
 }

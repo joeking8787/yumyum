@@ -1,8 +1,9 @@
 import { Sfx } from './audio/sfx';
 import { CONFIG } from './game/config';
-import { DIFFICULTY_BOTS, DT, Engine, MODES, TICKS_PER_SAMPLE, botsForSeed, makeSeed, type GameEvent, type HumanSpec } from './game/engine';
+import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, type GameEvent, type HumanSpec } from './game/engine';
+import type { BotPreset } from './game/ai';
 import { quantize } from './game/prng';
-import type { Entity, GameModeId, PatternId, SaveDataV2 } from './game/types';
+import type { Entity, GameModeId, MapSize, PatternId, SaveDataV2 } from './game/types';
 import { GhostPlayer, Recorder, decodeChallenge, encodeChallenge, isOldChallenge, toBase64Url, type GhostChallengeCode } from './ghosts/replay';
 import { Controls } from './input/controls';
 import { applyMatch, leagueFor, type MatchResult, type Rewards } from './meta/progression';
@@ -25,7 +26,7 @@ const OLD_PHONE = 'Your phones have different versions of YumYum. Open the game 
 
 /** One match and everything that lives only as long as it does. */
 interface Session {
-  kind: Kind; eng: Engine; me: number; mode: GameModeId; seed: number;
+  kind: Kind; eng: Engine; me: number; mode: GameModeId; seed: number; players: number;
   cams: [Camera, Camera];
   rec: Recorder | null; endTick: number;
   ghost: GhostPlayer | null; code: GhostChallengeCode | null;
@@ -159,6 +160,12 @@ export class App {
       case 'hum': set(() => { t.ambientOn = !t.ambientOn; }); break;
       case 'patterns': set(() => { t.patternMode = !t.patternMode; }); break;
       case 'control': set(() => { t.controlMode = v as 'joystick'; }); break;
+      case 'map-size': set(() => { t.mapSize = v as MapSize; }); break;
+      case 'players': set(() => { t.players = Number(v); }); break;
+      case 'setup-next': set(() => {
+        if (v === 'size') t.mapSize = MAP_SIZES[(MAP_SIZES.indexOf(t.mapSize) + 1) % MAP_SIZES.length];
+        else t.players = PLAYER_COUNTS[(PLAYER_COUNTS.indexOf(t.players) + 1) % PLAYER_COUNTS.length];
+      }); break;
       case 'difficulty': set(() => { t.difficulty = v as 'easy'; }); break;
       case 'backup-copy': this.copy($<HTMLTextAreaElement>('backup')); break;
       case 'backup-file': {
@@ -248,7 +255,7 @@ export class App {
       this.r.styles.set(extra.me ?? 1, this.styles());
     }
     return {
-      kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
+      kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, players: 0, cams: [new Camera(), new Camera()], rec: null, endTick: 0, ghost: null, code: null,
       revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, crownBoops: 0, linger: -1, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
     };
   }
@@ -266,19 +273,24 @@ export class App {
 
   private startSolo(): void {
     this.commit();
-    const seed = makeSeed(leagueFor(this.save.progression.trophies), Math.random());
-    this.begin(this.session('solo', new Engine({ mode: this.mode, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode) }), { rec: new Recorder() }));
+    const seed = makeSeed(leagueFor(this.save.progression.trophies), Math.random()), { mapSize: size, players } = this.save.settings;
+    this.begin(this.session('solo', new Engine({ mode: this.mode, size, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode, players, size) }), { players, rec: new Recorder() }));
   }
   private race(text: string): void {
     if (isOldChallenge(text)) { this.error(OLD_GHOST); return; }
     const code = decodeChallenge(text);
     if (!code) { this.error('That isn’t a complete YumYum challenge code. Copy it again and try once more.'); return; }
-    const eng = new Engine({ mode: code.mode, seed: code.seed, humans: [this.look()], bots: botsForSeed(code.seed, code.mode) });
-    this.begin(this.session('ghost', eng, { code, ghost: new GhostPlayer(code), rec: new Recorder() }));
+    const eng = new Engine({ mode: code.mode, size: code.size, seed: code.seed, humans: [this.look()], bots: botsForSeed(code.seed, code.mode, code.players, code.size) });
+    this.begin(this.session('ghost', eng, { code, players: code.players, ghost: new GhostPlayer(code), rec: new Recorder() }));
+  }
+  /** Bots for two people. Auto thins them out on smaller maps. */
+  private airBots(): BotPreset[] {
+    const { difficulty, mapSize, players } = this.save.settings, bots = DIFFICULTY_BOTS[difficulty];
+    return resize(bots, players ? players - 2 : Math.round(bots.length * mapScale(this.air.mode, mapSize)));
   }
   private startDuo(): void {
-    const a = this.look(), b = this.plain(this.air.p2, a.color);
-    const eng = new Engine({ mode: this.air.mode, seed: Math.floor(Math.random() * 1e9), humans: [a, b], bots: DIFFICULTY_BOTS[this.save.settings.difficulty], humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
+    const size = this.save.settings.mapSize, a = this.look(), b = this.plain(this.air.p2, a.color);
+    const eng = new Engine({ mode: this.air.mode, seed: Math.floor(Math.random() * 1e9), humans: [a, b], size, bots: this.airBots(), humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
     this.begin(this.session('2p', eng));
   }
 
@@ -342,9 +354,9 @@ export class App {
     if (m.t === 'pause' && this.s.kind !== 'attract') { this.paused = m.on; if (m.on) this.show('hold', S.pauseScreen('Your friend paused')); else if (this.screen === 'hold') this.show('', ''); }
   }
   private startHost(): void {
-    const a = this.look(), b = this.plain(this.friend, a.color, critter(this.friend).name + (this.friend === a.creatureId ? ' 2' : '')), seed = Math.floor(Math.random() * 1e9);
-    const eng = new Engine({ mode: this.air.mode, seed, humans: [a, b], bots: DIFFICULTY_BOTS[this.save.settings.difficulty], humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
-    this.peer?.control({ t: 'start', v: NET_VERSION, roster: { mode: this.air.mode, seed, actors: eng.state.entities.map((e) => ({ name: e.name, creatureId: e.creatureId, color: e.color, pattern: e.pattern, human: e.isPlayer })) } });
+    const size = this.save.settings.mapSize, a = this.look(), b = this.plain(this.friend, a.color, critter(this.friend).name + (this.friend === a.creatureId ? ' 2' : '')), seed = Math.floor(Math.random() * 1e9);
+    const eng = new Engine({ mode: this.air.mode, seed, humans: [a, b], size, bots: this.airBots(), humanRespawn: true, limit: this.air.mode === 'classic' ? DUO_SECONDS : undefined });
+    this.peer?.control({ t: 'start', v: NET_VERSION, roster: { mode: this.air.mode, size, seed, actors: eng.state.entities.map((e) => ({ name: e.name, creatureId: e.creatureId, color: e.color, pattern: e.pattern, human: e.isPlayer })) } });
     const host = new HostLink(eng);
     host.lastHeard = this.time;
     this.begin(this.session('host', eng, { host }));
@@ -352,8 +364,8 @@ export class App {
   private startGuest(r: Roster): void {
     const okColor = (c: string): string => (/^#[0-9a-f]{6}$/i.test(c) ? c : PALETTE[0]);
     const actors = r.actors.slice(0, 13).map((a) => ({ name: String(a.name).slice(0, 16), creatureId: critter(a.creatureId).id, color: okColor(a.color), pattern: a.pattern }));
-    if (!Object.hasOwn(MODES, r.mode) || actors.length < 2) return;
-    const eng = new Engine({ mode: r.mode, seed: 1, humans: actors, bots: [], limit: r.mode === 'classic' ? DUO_SECONDS : undefined });
+    if (!Object.hasOwn(MODES, r.mode) || !MAP_SIZES.includes(r.size) || actors.length < 2) return;
+    const eng = new Engine({ mode: r.mode, size: r.size, seed: 1, humans: actors, bots: [], limit: r.mode === 'classic' ? DUO_SECONDS : undefined });
     // The host owns the arena: start blank and fill in from its snapshots.
     for (const e of eng.state.entities) { eng.grid.clear(e.id); e.alive = false; e.cellCount = 0; e.isPlayer = r.actors[e.id - 1].human === true; }
     eng.takeEvents();
@@ -517,7 +529,7 @@ export class App {
     this.shareCode = '';
     if (rec.ok && !s.revived && (s.kind === 'solo' || s.kind === 'ghost')) {
       const me = s.eng.entity(1);
-      this.shareCode = encodeChallenge({ v: 3, seed: s.seed, mode: s.mode, name: critter(me.creatureId).name, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
+      this.shareCode = encodeChallenge({ v: 4, seed: s.seed, mode: s.mode, size: s.eng.opts.size ?? 'large', players: s.players, name: critter(me.creatureId).name, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
     }
   }
 
@@ -550,7 +562,7 @@ export class App {
   private result(kind: MatchResult['kind'], clear100: boolean, won: boolean): MatchResult {
     const { s } = this, e = s.eng.entity(s.me);
     return {
-      kind, mode: s.mode, pct: s.bestPct, kills: e.kills, score: s.eng.score(e, s.bestPct), clear100, deaths: s.deaths, won, hadCrown: s.hadCrown,
+      kind, mode: s.mode, size: s.eng.opts.size ?? 'large', pct: s.bestPct, kills: e.kills, score: s.eng.score(e, s.bestPct), clear100, deaths: s.deaths, won, hadCrown: s.hadCrown,
       crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me],
     };
   }

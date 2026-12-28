@@ -25,8 +25,9 @@ To put it on a phone, open the site once, then choose Add to Home Screen. After 
 - **Last one standing:** in Shrinking Zone, one critter can own the whole arena before the clock runs out. That counts as a full clear.
 - **Outfits:** headwear earned by a feat in one match from the main menu. It changes nothing but looks, and a friend on another phone sees the critter without it. The crown replaces it while worn.
 - **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
+- **Map and players:** Small, Medium and Large are 50%, 75% and 100% of each mode's width. Giant Arena has its own size. Smaller maps pay less for turf and clears. Auto picks the number of players from the league and the map.
 - **Winning a match:** a 100% clear, or first place when a timed mode ends.
 - **Two players:** Classic lasts 3 minutes. A knocked-out player returns after 3 seconds, and if both are out together the match ends.
 - **Rim cells:** heads stop 12 px from the wall, so cells beyond that are filled in when you enclose everything next to them.
 - **Steering:** read ten times a second as one byte, live as well as in replays. That is what makes ghosts replay exactly.
-- **Ghost codes:** the league is the last digit of the seed, so a code rebuilds the same bots. Codes starting `YUM.1` or `YUM.2` came before the current rules, and can't be raced.
+- **Ghost codes:** the league is the last digit of the seed, so a code rebuilds the same bots. Current codes start `YUM.4` and carry the map size and number of players. `YUM.3` codes still work and use the full-size map. `YUM.1` and `YUM.2` came before the current rules, and can't be raced.

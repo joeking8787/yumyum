@@ -39,7 +39,7 @@ const tests = {
   async ghost() {
     const p = await open([1100, 720]);
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
-    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.3\./);
+    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.4\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
     await p.fill('#code', 'YUM.2' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
     await p.fill('#code', code.slice(0, -4)); await p.click('text=Race this code'); assert.ok(await p.isVisible('#err'));
@@ -129,6 +129,22 @@ tests.outfits = async () => {
   await p.locator('.opts').last().scrollIntoViewIfNeeded(); await p.waitForTimeout(100); assert.ok(await p.evaluate(() => { const r = document.querySelector('#look').getBoundingClientRect(), b = document.querySelector('.body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom; }), 'preview stays in view'); await shot(p, 'style-scrolled');
   await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(200); await shot(p, 'style-wide');
   await p.click('.sheet >> text=Back'); await p.waitForTimeout(200); await shot(p, 'menu-outfit'); await p.click('text=Play'); await p.waitForTimeout(900); await shot(p, 'play-outfit');
+};
+/** Map size and players are chosen on the menu, remembered, and used by the match. */
+tests.setup = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, unlocks: { modes: ['giant'] } }));
+  const size = p.locator('[data-v=size]'), players = p.locator('[data-v=players]');
+  assert.match(await size.textContent(), /Medium/); assert.match(await players.textContent(), /Auto \(6\)/); await shot(p, 'setup');
+  await size.click(); await size.click(); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /Auto \(4\)/);
+  await players.click(); assert.match(await players.textContent(), /^Players4$/);
+  await p.reload(); await p.waitForSelector('text=Play'); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /^Players4$/);
+  await size.click(); await p.click('text=Play'); await p.waitForTimeout(400); assert.equal(await p.locator('#h-board li').count(), 4, 'four on the map, where Auto would show five'); await shot(p, 'small-map');
+  await p.keyboard.press('Escape'); await p.click('text=End match'); await p.click('[data-v=giant]'); assert.ok(await p.locator('.setup .chip').first().isDisabled());
+  for (const [w, h] of [[320, 568], [375, 667], [844, 390], [1100, 720]]) {
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await shot(p, `setup-${w}`);
+    const hit = await p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('.side'), b = r('.nav'), c = r('.stats'), l = r('.logo'); return { nav: a.bottom <= b.top + 1, stats: l.top >= c.bottom - 6, y: [c.bottom, l.top, a.bottom, b.top] }; });
+    assert.ok(hit.nav && hit.stats, `menu overlaps at ${w}x${h}: ${hit.y}`);
+  }
 };
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */

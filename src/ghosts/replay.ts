@@ -1,12 +1,14 @@
 import { CONFIG } from '../game/config';
-import { Engine, MODES, TICKS_PER_SAMPLE, botsForSeed } from '../game/engine';
-import type { GameModeId } from '../game/types';
+import { Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed } from '../game/engine';
+import type { GameModeId, MapSize } from '../game/types';
 import { ROSTER, critter } from '../render/creatures';
 
 export interface GhostChallengeCode {
-  v: 3;            // 2: winners take land, and riding the edge boosts. 3: quicker boost, unbroken strips
+  v: 4;            // 2: winners take land, and riding the edge boosts. 3: quicker boost, unbroken strips. 4: map size and players
   seed: number;
   mode: GameModeId;
+  size: MapSize;
+  players: number; // 0 suits the map and league
   name: string;
   creatureId: string;
   pct: number;
@@ -46,7 +48,7 @@ export class Recorder {
 }
 
 const body = (g: Omit<GhostChallengeCode, 'crc32'>): string =>
-  [g.v, g.seed.toString(36), g.mode, g.name.replace(/[^\w-]/g, '_'), g.creatureId, Math.round(g.pct * 100), g.kills, Math.round(g.durMs), g.bytes].join('.');
+  [g.v, g.seed.toString(36), g.mode, g.name.replace(/[^\w-]/g, '_'), g.creatureId, Math.round(g.pct * 100), g.kills, Math.round(g.durMs), g.size, g.players, g.bytes].join('.');
 
 /** Dot-separated and URL-safe, about a quarter shorter than base64 over JSON, which keeps the QR scannable. */
 export function encodeChallenge(g: Omit<GhostChallengeCode, 'crc32'>): string {
@@ -60,17 +62,22 @@ export const isOldChallenge = (text: string): boolean => /^YUM\.[12]\./.test(tex
 /** Returns null for anything malformed, oversized or altered. */
 export function decodeChallenge(text: string): GhostChallengeCode | null {
   const p = text.replace(/\s+/g, '').split('.');
-  if (p.length !== 11 || p[0] !== 'YUM' || p[1] !== '3') return null;
-  if (p[9].length > Math.ceil(CONFIG.REPLAY_MAX_DECODED_BYTES * 4 / 3) || crc32(p.slice(1, 10).join('.')) !== parseInt(p[10], 36)) return null;
+  if (p[0] !== 'YUM' || !(p[1] === '4' && p.length === 13 || p[1] === '3' && p.length === 11)) return null;
+  const crc = parseInt(p[p.length - 1], 36), sum = crc32(p.slice(1, -1).join('.'));
+  // Version 3 played by the same rules, always on the full-size map.
+  if (p[1] === '3') p.splice(9, 0, 'large', '0');
+  const size = p[9] as MapSize, players = +p[10], bytes = p[11];
+  if (!MAP_SIZES.includes(size) || !PLAYER_COUNTS.includes(players)) return null;
+  if (bytes.length > Math.ceil(CONFIG.REPLAY_MAX_DECODED_BYTES * 4 / 3) || sum !== crc) return null;
   const mode = p[3] as GameModeId;
   if (!Object.hasOwn(MODES, mode) || !ROSTER.some((c) => c.id === p[5]) || !/^\w[\w-]{0,15}$/.test(p[4])) return null;
   const [seed, pct, kills, durMs] = [parseInt(p[2], 36), +p[6] / 100, +p[7], +p[8]];
   if (![seed, pct, kills, durMs].every((n) => Number.isFinite(n) && n >= 0) || seed >= 2 ** 32 || pct > 100 || kills > 9999) return null;
   try {
-    const len = fromBase64Url(p[9]).length;
+    const len = fromBase64Url(bytes).length;
     if (!len || len > CONFIG.REPLAY_MAX_DECODED_BYTES) return null;
   } catch { return null; }
-  return { v: 3, seed, mode, name: p[4].replace(/_/g, ' '), creatureId: p[5], pct, kills, durMs, bytes: p[9], crc32: parseInt(p[10], 36) };
+  return { v: 4, seed, mode, size, players, name: p[4].replace(/_/g, ' '), creatureId: p[5], pct, kills, durMs, bytes, crc32: crc };
 }
 
 /** Re-runs a recorded match in a second engine. */
@@ -86,7 +93,7 @@ export class GhostPlayer {
     this.data = fromBase64Url(code.bytes);
     this.lastTick = Math.round(code.durMs * 60 / 1000);
     this.engine = new Engine({
-      mode: code.mode, seed: code.seed, bots: botsForSeed(code.seed, code.mode),
+      mode: code.mode, size: code.size, seed: code.seed, bots: botsForSeed(code.seed, code.mode, code.players, code.size),
       humans: [{ name: code.name, creatureId: c.id, color: c.color, pattern: c.pattern }],
     });
   }
