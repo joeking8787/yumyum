@@ -15,7 +15,7 @@ const render = (steps, on = true, voices = true) => page.evaluate(async ([steps,
   d.forEach((v, i) => { const a = Math.abs(v); if (a > peak) peak = a; if (a > 0.002) end = i / 44100; if (i > 44100 && a > steady) steady = a; });
   return { peak, end, steady };
 }, [steps, on, voices]);
-const one = { peel: [], 'capture small': ['capture', 0.3], 'capture huge': ['capture', 20], 'boop me': ['boop', 'me'], 'boop win': ['boop', 'win'], 'boop near': ['boop', 'near'], crown: [], victory: [], tap: [], coin: [], tick: [] };
+const one = { peel: [], 'capture small': ['capture', 0.3], 'capture huge': ['capture', 20], 'boop me': ['boop', 'me'], 'boop win': ['boop', 'win'], 'boop near': ['boop', 'near'], crown: [], boost: [], victory: [], tap: [], coin: [], tick: [] };
 try {
   const got = {};
   for (const [name, call] of Object.entries(one)) {

@@ -55,14 +55,14 @@ For keys:
 
 ## 2. Edge speed boost
 
-- "On the edge" means within 40 px of the closest a head can get to the wall. Leaving for under 0.25 s doesn't count as an interruption.
-- After 1 s on the edge, boost climbs from 0 to full over 2 s. Full boost is 30% above the mode's speed.
+- "On the edge" means within 70 px of the closest a head can get to the wall. Leaving for under 0.5 s doesn't count as an interruption.
+- After 0.4 s on the edge, boost climbs from 0 to full over 1.2 s. Full boost is 40% above the mode's speed.
 - Off the edge, boost fades from full to 0 over 2 s. Returning before it reaches 0 resumes climbing at once.
 - A knockout resets it. Turning, or closing a loop, does not.
-- Turning rate is unchanged, so turns are about 30% wider at full boost.
+- Turning rate is unchanged, so turns are about 40% wider at full boost.
 - Riding the edge inside your own turf counts. Bots follow the same rule but don't seek out the edge.
 - In Shrinking Zone, the edge is the current wall.
-- Sparks go from white to yellow to pink. With reduced motion on, show a steady glow instead.
+- Sparks go from blue to yellow to pink, starting as soon as you touch the edge, and "Edge boost!" pops up. With reduced motion on, show a steady glow instead.
 
 ## 3. Outfits and the Style tab
 

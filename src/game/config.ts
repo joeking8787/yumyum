@@ -21,12 +21,12 @@ export const CONFIG = {
   SPAWN_SHIELD_SEC: 1.2,               // visual grace ring on spawn
 
   // Edge Boost
-  BOOST_EDGE_PX: 40,                   // how close to the rim counts as riding it
-  BOOST_DELAY_SEC: 1,                  // unbroken riding before it starts to build
-  BOOST_RAMP_SEC: 2,                   // empty to full
+  BOOST_EDGE_PX: 70,                   // how close to the rim counts as riding it
+  BOOST_DELAY_SEC: 0.4,                // unbroken riding before it starts to build
+  BOOST_RAMP_SEC: 1.2,                 // empty to full
   BOOST_FADE_SEC: 2,                   // full to empty, away from the rim
-  BOOST_GRACE_SEC: 0.25,               // a wobble this short is forgiven
-  BOOST_MAX: 0.3,                      // extra speed at full boost
+  BOOST_GRACE_SEC: 0.5,                // a wobble this short is forgiven
+  BOOST_MAX: 0.4,                      // extra speed at full boost
 
   // Trail & Collision
   TRAIL_SAMPLE_SPACING: 6,             // min px between trail vertices

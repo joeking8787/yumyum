@@ -57,6 +57,7 @@ export type GameEvent =
   | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean; /** Share of the arena the winner gained. */ land: number }
   | { t: 'crown'; id: number }
   | { t: 'spawn'; id: number }
+  | { t: 'boost'; id: number }
   | { t: 'victory'; id: number }
   | { t: 'timeup' };
 
@@ -229,7 +230,9 @@ export class Engine {
       }
       e.shieldTimer = Math.max(0, e.shieldTimer - DT);
       const at = { x: e.x, y: e.y };
+      const idle = e.boost === 0;
       stepBoost(e, clampToArena(at, s.arenaRadius, inset + CONFIG.BOOST_EDGE_PX), DT);
+      if (idle && e.boost > 0) this.events.push({ t: 'boost', id: e.id });
       if (e.boost === 1) this.fullBoostSec[e.id] += DT;
       if (!this.isSafe(e)) {
         if (!e.trail.length) e.trail.push({ x: prev[p], y: prev[p + 1] });

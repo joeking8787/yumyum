@@ -261,7 +261,7 @@ export class App {
     const tip = this.save.gamesPlayed < 2 && (s.kind === 'solo' || s.kind === 'ghost');
     this.tipTime = tip ? 7 : 0;
     this.show('', '');
-    this.hud.show({ duo: s.kind === '2p', flip: this.air.flip, me: s.me, tip: tip ? `${matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to steer.' : 'Steer with the mouse or arrow keys.'} Leave your turf, loop back home, and everything inside is yours. Don’t let anyone cross your ribbon!` : undefined }, s.eng);
+    this.hud.show({ duo: s.kind === '2p', flip: this.air.flip, me: s.me, tip: tip ? `${matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to steer.' : 'Steer with the mouse or arrow keys.'} Leave your turf, loop back home, and everything inside is yours. Don’t let anyone cross your ribbon! Ride the arena’s edge to speed up.` : undefined }, s.eng);
     (document.activeElement as HTMLElement | null)?.blur();
   }
 
@@ -505,6 +505,7 @@ export class App {
         if (live && (mine(ev.id) || mine(ev.by) || near)) this.sfx.boop(mine(ev.id) ? 'me' : won ? 'win' : 'near');
         if (mine(ev.id)) { r.bump(); this.knockedOut(ev.id, ev.pct, ev.crown); }
       } else if (ev.t === 'crown') { if (mine(ev.id)) { this.sfx.crown(); r.pop('Crown!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#B9811B', 26); } }
+      else if (ev.t === 'boost') { if (live && mine(ev.id)) { this.sfx.boost(); r.pop('Edge boost!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#C2447C', 24); } }
       else if (ev.t === 'victory') {
         if (!live) { this.s = this.attract(); return; }
         const e = eng.entity(ev.id);
@@ -523,7 +524,7 @@ export class App {
     this.shareCode = '';
     if (rec.ok && !s.revived && (s.kind === 'solo' || s.kind === 'ghost')) {
       const me = s.eng.entity(1);
-      this.shareCode = encodeChallenge({ v: 2, seed: s.seed, mode: s.mode, name: critter(me.creatureId).name, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
+      this.shareCode = encodeChallenge({ v: 3, seed: s.seed, mode: s.mode, name: critter(me.creatureId).name, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
     }
   }
 

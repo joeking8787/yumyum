@@ -163,6 +163,8 @@ export class Sfx {
   crown(): void { if (!this.play('hey', 0, 1.1)) this.chimes(); }
   /** Stands in for a recording that hasn't loaded. */
   private chimes(): void { [784, 988, 1175, 1568].forEach((f, i) => { this.marimba(i * 0.075, f, 0.55, 0.5); this.thump(i * 0.075, 0.25, 380); }); }
+  /** The kick as an edge boost starts; the whoosh in motion() carries on from here. */
+  boost(): void { this.thump(0, 0.6, 300); this.tone(330, 0, 0.32, 'triangle', 0.4, 990, 0.02); this.paper(0, 0.35, 0.8, 500, 2400, 1, 0.12); }
   /** The "Hallelujah!" song, about 7 seconds. */
   victory(): void {
     if (this.now() === null || this.song) return;               // a full clear and the result screen both ask for it

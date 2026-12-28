@@ -54,6 +54,17 @@ test('a lap of the wall at top boosted speed leaves no sliver', () => {
     g.capture(1, lap); assert.equal(g.counts[1], g.total, `R ${R}, phase ${phase}`);
   }
 });
+test('a ribbon between two pieces of turf becomes one unbroken strip', () => {
+  for (let k = 0; k < 24; k++) {
+    const g = new Grid(256, 1600), a = k * Math.PI / 12 + 0.13, far = [Math.cos(a) * 700, Math.sin(a) * 700];
+    g.disc(1, 0, 0, 90); g.disc(1, ...far, 90);
+    g.capture(1, path([[0, 0], [far[0] * 0.5 + 60, far[1] * 0.5 - 40], far]));
+    // Walk side to side only: cells that meet at a corner are drawn as separate dots.
+    const start = g.cells.indexOf(1), seen = new Set([start]), todo = [start];
+    while (todo.length) { const i = todo.pop(); for (const j of [i - 1, i + 1, i - g.n, i + g.n]) if (g.cells[j] === 1 && !seen.has(j)) { seen.add(j); todo.push(j); } }
+    assert.equal(seen.size, g.counts[1], `direction ${k}`);
+  }
+});
 test('capture is fast enough', () => {
   const g = new Grid(256, 1600); g.disc(1, 0, 0, 90);
   const tr = path([[80, -60], [900, -800], [900, 800], [80, 60]]);

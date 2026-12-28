@@ -25,7 +25,7 @@
 | Capturing again within 6 seconds | The pops start one note higher, up to 7 |
 | Booping a critter | A recorded voice says "Yum yum!" over a pop; just a quiet pop when it is someone else's |
 | Getting booped | Soft crumple and a falling "bwomp" |
-| Edge boost | Airy whoosh that rises with speed |
+| Edge boost | A rising kick, then an airy whoosh that rises with speed |
 | Crown | A recorded "Hey!" |
 | Victory | A 7-second recorded "Hallelujah!" song that fades out if a new match starts |
 | A voice that hasn't loaded | Marimba-style chimes |
