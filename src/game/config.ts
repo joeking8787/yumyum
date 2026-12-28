@@ -37,6 +37,7 @@ export const CONFIG = {
   KEY_MAX_BLITZ: 1,
   KEY_MIN_DIST: 600,                   // px from the player, scaled with the map
   KEY_WALL_GAP: 60,
+  INK_PER_SPARE_KEY: 25,               // once the cabinet is empty
 
   // Trail & Collision
   TRAIL_SAMPLE_SPACING: 6,             // min px between trail vertices

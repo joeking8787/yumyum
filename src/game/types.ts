@@ -47,6 +47,7 @@ export interface GameState {
 
 export interface ProgressionState {
   ink: number;
+  keys: number;                // spent in the Key Cabinet
   xp: number;
   level: number;
   trophies: number;

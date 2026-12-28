@@ -14,7 +14,7 @@ export function defaultSave(): SaveDataV2 {
     version: 2, highScorePct: 0, highScorePoints: 0, totalKills: 0, gamesPlayed: 0, bestTimeTo100Sec: null, activeCreatureId: 'bunny',
     // 'auto' means "whatever the active critter wears".
     selected: { skin: 'auto', pattern: 'auto', trail: 'auto', fx: 'auto', outfit: 'none', theme: 'meadow' },
-    progression: { ink: 0, xp: 0, level: 1, trophies: 0, league: 'paper', totalCrownSec: 0, wins100: 0, zeroDeathWins: 0, matchWins: 0 },
+    progression: { ink: 0, keys: 0, xp: 0, level: 1, trophies: 0, league: 'paper', totalCrownSec: 0, wins100: 0, zeroDeathWins: 0, matchWins: 0 },
     streak: { localDate: '', lastSeenEpochMs: 0, currentDays: 0, bestDays: 0, firstMatchBonusClaimed: false, quests: [] },
     unlocks: { unlockedCreatures: ['bunny', 'cat'], skins: [], patterns: [], trails: [], victoryFx: [], outfits: [], themes: ['meadow'], modes: ['classic'], achievements: [] },
     // Every feat must be listed, because loading drops keys that aren't here.

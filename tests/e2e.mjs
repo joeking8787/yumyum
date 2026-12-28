@@ -146,6 +146,21 @@ tests.setup = async () => {
     assert.ok(hit.nav && hit.stats, `menu overlaps at ${w}x${h}: ${hit.y}`);
   }
 };
+/** Keys can be spent in the cabinet, and turn up during a solo match. */
+tests.keys = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, progression: { keys: 4 }, unlocks: { modes: ['blitz'] } }));
+  await p.click('text=Stickers'); await p.click('[data-act=tab][data-v=keys]'); assert.match(await p.textContent('.body'), /You have 4 keys/);
+  const row = (id) => p.locator(`[data-reward=${id}]`); assert.match(await row('phoenix').textContent(), /10 more to go/); assert.ok(await row('phoenix').locator('button').isDisabled()); await shot(p, 'keys');
+  await row('comet').locator('button').click(); assert.match(await p.textContent('.body'), /You have 1 key(?!s)/); assert.match(await row('comet').textContent(), /Yours/); assert.match(await row('phoenix').textContent(), /13 more to go/);
+  await p.click('[data-act=tab][data-v=style]'); await p.click('[data-v="trail:comet"]'); assert.equal(await p.getAttribute('[data-v="trail:comet"]', 'aria-pressed'), 'true');
+  const save = await p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2'))); assert.equal(save.progression.keys, 1); assert.equal(save.selected.trail, 'comet');
+  await p.click('.sheet header button, [aria-label=Back]'); await p.click('[data-v=blitz]');
+  for (let go = 0; ; go++) {
+    await p.click(go ? 'text=Play again' : 'text=Play'); await p.keyboard.down('ArrowRight'); const seen = await p.waitForSelector('text=A key has appeared!', { timeout: 14000 }).catch(() => null); await p.keyboard.up('ArrowRight');
+    if (seen) break; assert.ok(go < 2, 'no key message in three matches');
+  }
+  await p.waitForTimeout(300); await shot(p, 'key-match');
+};
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */
 tests.camera = async () => {

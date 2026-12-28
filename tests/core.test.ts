@@ -194,6 +194,7 @@ for (const mode of ['blitz', 'shrink', 'crown', 'giant']) test(mode + ' runs to 
   else assert.equal(e.state.phase, mode === 'giant' ? 'playing' : 'gameover');
   assert.equal(e.grid.total, e.grid.cells.length - count(e.grid, 255));
 });
-test('roster: 18 critters with the spec triangle counts', () => {
-  assert.deepEqual(ROSTER.map((c) => c.tris.length), [8, 9, 10, 7, 10, 8, 8, 7, 11, 9, 8, 9, 10, 12, 11, 12, 12, 12]);
+test('roster: 18 critters with the spec triangle counts, then the two that cost keys', () => {
+  assert.equal(ROSTER.length, 20); assert.deepEqual(ROSTER.slice(18).map((c) => c.id), ['mouse', 'phoenix']);
+  assert.deepEqual(ROSTER.slice(0, 18).map((c) => c.tris.length), [8, 9, 10, 7, 10, 8, 8, 7, 11, 9, 8, 9, 10, 12, 11, 12, 12, 12]);
 });

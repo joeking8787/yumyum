@@ -5,6 +5,7 @@ import { clockFrozen, questInfo } from '../meta/quests';
 import { isOldChallenge } from '../ghosts/replay';
 import { ACHIEVEMENTS, THEMES } from '../meta/unlocks';
 import { OUTFITS, type Outfit } from '../meta/outfits';
+import { REWARDS } from '../meta/cabinet';
 import { ROSTER, critter, drawCritter, type Critter } from './creatures';
 import { esc } from './hud';
 
@@ -69,14 +70,15 @@ export function bookScreen(s: SaveDataV2, tab: BookTab): string {
         : `<button class="chip" data-act="style" data-v="${key}:${v}" ${pressed(s.selected[key] === v)}>${nice(v)}</button>`);
       const shut = [...new Set(ROSTER.map(GIVES[key]))].filter((v) => !own.includes(v)).map((v) =>
         `<button class="chip shut" data-v="${key}:${v}" disabled>${key === 'skin' ? `<i class="dab" style="--c:${v}"></i>` : nice(v)}<small>${bringer(key, v)}</small></button>`);
+      shut.push(...REWARDS.filter((r) => r.kind === key && !own.includes(r.id)).map((r) => `<button class="chip shut" data-v="${key}:${r.id}" disabled>${nice(r.id)}<small>${r.keys} keys</small></button>`));
       return `<div><b>${label}</b><div class="opts"><button class="chip" data-act="style" data-v="${key}:auto" ${pressed(s.selected[key] === 'auto')}>Match critter</button>${own.map(opt).join('')}${shut.join('')}</div></div>`;
     };
     const outfits = `<div><b>Outfit</b><div class="opts"><button class="chip" data-act="style" data-v="outfit:none" ${pressed(s.selected.outfit === 'none')}>None</button>${OUTFITS.map((o) => (u.outfits.includes(o.id)
       ? `<button class="chip" data-act="style" data-v="outfit:${o.id}" ${pressed(s.selected.outfit === o.id)}>${o.name}</button>`
       : `<button class="chip shut" data-v="outfit:${o.id}" disabled>${o.name}<small>${o.how}</small><small><b>${progress(s, o)}</b></small></button>`)).join('')}</div></div>`;
-    body = `<div class="try"><canvas id="look" width="680" height="330" role="img" aria-label="Your critter with these choices"></canvas><div class="picks">${outfits}${group('Colour', 'skin', u.skins)}${group('Turf pattern', 'pattern', u.patterns)}${group('Ribbon', 'trail', u.trails)}${group('Burst', 'fx', u.victoryFx)}<p>Outfits are earned in matches from the main menu. New critters bring the rest. Mix them however you like.</p></div></div>`;
+    body = `<div class="try"><canvas id="look" width="680" height="330" role="img" aria-label="Your critter with these choices"></canvas><div class="picks">${outfits}${group('Colour', 'skin', u.skins)}${group('Turf pattern', 'pattern', u.patterns)}${group('Ribbon', 'trail', u.trails)}${group('Burst', 'fx', u.victoryFx)}<p>Outfits are earned in matches from the main menu. Keys open a few extras, and new critters bring the rest. Mix them however you like.</p></div></div>`;
   } else if (tab === 'arenas') {
-    const look: Record<string, string> = { meadow: '#BFE8D4,#FAF6EE', candy: '#FFCFE0,#FFF7F2', starry: '#8C82C9,#F4F0FA', beach: '#96DCEB,#FBF1DD' };
+    const look: Record<string, string> = { meadow: '#BFE8D4,#FAF6EE', candy: '#FFCFE0,#FFF7F2', starry: '#8C82C9,#F4F0FA', beach: '#96DCEB,#FBF1DD', moonlit: '#4F6C96,#E9EFF7' };
     body = `<div class="album">${THEMES.map((t) => {
       const own = u.themes.includes(t.id), art = `<div class="swatch" style="background:radial-gradient(circle at 50% 110%,${look[t.id].split(',')[1]} 62%,#fff 63% 68%,${look[t.id].split(',')[0]} 69%)"></div>`;
       return own ? `<button class="card" data-act="theme" data-v="${t.id}" ${pressed(s.selected.theme === t.id)}>${art}<b>${t.name}</b></button>` : `<div class="card locked">${art}<b>${t.name}</b><small>${t.ink ? '' : t.how}</small>${t.ink ? btn('buy-theme', `${t.ink} Ink`, 'butter', t.id, s.progression.ink < t.ink ? 'disabled' : '') : ''}</div>`;

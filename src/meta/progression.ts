@@ -1,6 +1,7 @@
 import { CONFIG } from '../game/config';
 import { LEAGUE_IDS } from '../game/engine';
 import type { GameModeId, LeagueId, MapSize, SaveDataV2 } from '../game/types';
+import { bankKeys } from './cabinet';
 import { recordFeats } from './outfits';
 import { creditDay, questInfo, rollover, updateQuest } from './quests';
 import { checkUnlocks } from './unlocks';
@@ -32,6 +33,7 @@ export interface MatchResult {
   hadCrown: boolean; crownSec: number; bestLoop: number; durSec: number;
   crownBoops: number;      // boops of whoever wore the crown
   fullBoostSec: number;
+  keys: number;            // won during the match
   ghostBeaten?: boolean;
 }
 export interface Rewards { ink: number; xp: number; trophies: number; levels: number; lines: [label: string, ink: number][]; news: string[]; }
@@ -52,6 +54,7 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
   let trophies = 0;
   if (solo) {
     add('First match today', creditDay(s, now));
+    add('Spare keys', bankKeys(s, r.keys));
     const quest = (id: string, v: number): void => add(questInfo(id)?.name ?? '', updateQuest(s, id, v));
     quest('loop', r.bestLoop);
     quest('bounty', r.kills);

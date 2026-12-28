@@ -35,12 +35,13 @@ export class Camera {
   overview(x: number, y: number, zoom: number, dt: number): void { this.ease(x, y, zoom, dt); }
 }
 
-interface Biome { sky: string; sky2: string; floor: string; rim: string; rimDark: string; cloud: string; props: string[]; kind: 'daisy' | 'cotton' | 'star' | 'shell'; }
+interface Biome { sky: string; sky2: string; floor: string; rim: string; rimDark: string; cloud: string; props: string[]; kind: 'daisy' | 'cotton' | 'star' | 'shell' | 'moon'; }
 const BIOMES: Record<string, Biome> = {
   meadow: { sky: '#BFE8D4', sky2: '#D9F3E4', floor: '#FAF6EE', rim: '#FFFFFF', rimDark: '#8CCBAE', cloud: '#F2FFF8', props: ['#FFFFFF', '#FFC4A3', '#FFA8C5'], kind: 'daisy' },
   candy: { sky: '#FFCFE0', sky2: '#FFE3EC', floor: '#FFF7F2', rim: '#FFFFFF', rimDark: '#F09DBB', cloud: '#FFF4FA', props: ['#FFA8C5', '#9CD6FF', '#FFF0A5'], kind: 'cotton' },
   starry: { sky: '#8C82C9', sky2: '#A79FDC', floor: '#F4F0FA', rim: '#E9E2FF', rimDark: '#62589E', cloud: '#B9B1E8', props: ['#FFE48A', '#FFFFFF', '#D4BBF9'], kind: 'star' },
   beach: { sky: '#96DCEB', sky2: '#BDEBF3', floor: '#FBF1DD', rim: '#FFFFFF', rimDark: '#63B8CD', cloud: '#EEFCFF', props: ['#FFA8C5', '#FFC4A3', '#B2C2FF'], kind: 'shell' },
+  moonlit: { sky: '#4F6C96', sky2: '#6F8DB5', floor: '#E9EFF7', rim: '#F4F8FF', rimDark: '#38507A', cloud: '#9DB4D6', props: ['#FFE48A', '#A9C4E8', '#C7B8EE'], kind: 'moon' },
 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; rot: number; spin: number; life: number; max: number; size: number; color: string; shape: FxShape; }
@@ -55,6 +56,7 @@ function shapePath(c: Ctx, s: FxShape, r: number): void {
   else if (s === 'leaf') { c.moveTo(-r, 0); c.quadraticCurveTo(0, -r, r, 0); c.quadraticCurveTo(0, r, -r, 0); }
   else if (s === 'drop') { c.moveTo(0, -r); c.quadraticCurveTo(r * 1.2, r * 0.6, 0, r * 0.8); c.quadraticCurveTo(-r * 1.2, r * 0.6, 0, -r); }
   else if (s === 'crystal') { c.moveTo(0, -r); c.lineTo(r * 0.6, 0); c.lineTo(0, r); c.lineTo(-r * 0.6, 0); }
+  else if (s === 'firework') { for (let i = 0; i < 16; i++) { const q = i % 2 ? r * 0.28 : i % 4 ? r * 0.75 : r * 1.1, a = i * TAU / 16; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } }
   else { c.moveTo(0, -r); c.lineTo(r * 0.9, r * 0.7); c.lineTo(-r * 0.9, r * 0.7); }
   c.closePath();
 }
@@ -74,6 +76,7 @@ export function strokeRibbon(c: Ctx, style: TrailStyle, color: string): void {
   else if (style === 'dash') s(4, '#fff', 0.8, [12, 12]);
   else if (style === 'puffs') s(8, '#fff', 0.65, [0.1, 17]);
   else if (style === 'dots' || style === 'glow') s(4.5, '#fff', 0.9, [0.1, 12]);
+  else if (style === 'comet') { s(6, '#FFD66B', 1, [24, 18]); s(3, '#fff', 1, [10, 32]); s(4.5, '#fff', 0.95, [0.1, 42], -33); }
   else {
     c.lineCap = 'butt';
     if (style === 'washi') s(10, '#fff', 0.5, [7, 7]);
@@ -288,6 +291,10 @@ export class Renderer {
         c.fillStyle = col; c.globalAlpha = 0.75; c.fillRect(-9, -2.5, 18, 5); c.rotate(1.1); c.translate(16, 6); c.fillRect(-6, -2, 12, 4);
       } else if (b.kind === 'star') {
         c.globalAlpha = 0.55 + 0.45 * Math.sin(this.time * 2 + p.rot * 5); c.fillStyle = shade(col, -0.06); shapePath(c, 'star', 9); c.fill();
+      } else if (b.kind === 'moon') {
+        // Crescents, with fireflies glowing between them.
+        if (p.c === 0) { c.globalAlpha = 0.3 + 0.2 * Math.sin(this.time * 2 + p.rot * 5); c.fillStyle = col; c.beginPath(); c.arc(0, 0, 11, 0, 7); c.fill(); c.globalAlpha = 1; c.fillStyle = '#F2B53C'; c.beginPath(); c.arc(0, 0, 3.2, 0, 7); c.fill(); }
+        else { c.fillStyle = col; c.beginPath(); c.arc(0, 0, 11, 0.9, 5.4); c.quadraticCurveTo(-5, 0, Math.cos(0.9) * 11, Math.sin(0.9) * 11); c.fill(); }
       } else {
         c.fillStyle = shade(col, -0.03); c.beginPath(); c.moveTo(0, 9); for (let i = 0; i <= 4; i++) { const a = Math.PI * (1.12 + i * 0.19); c.lineTo(Math.cos(a) * 13, Math.sin(a) * 13); } c.fill();
         c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1.4; c.beginPath(); for (let i = 1; i < 4; i++) { const a = Math.PI * (1.12 + i * 0.19); c.moveTo(0, 8); c.lineTo(Math.cos(a) * 11, Math.sin(a) * 11); } c.stroke();

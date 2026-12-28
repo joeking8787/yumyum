@@ -563,7 +563,7 @@ export class App {
     const { s } = this, e = s.eng.entity(s.me);
     return {
       kind, mode: s.mode, size: s.eng.opts.size ?? 'large', pct: s.bestPct, kills: e.kills, score: s.eng.score(e, s.bestPct), clear100, deaths: s.deaths, won, hadCrown: s.hadCrown,
-      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me],
+      crownSec: s.eng.crownSec[s.me], bestLoop: s.bestLoop, durSec: s.eng.state.elapsedSec, crownBoops: s.crownBoops, fullBoostSec: s.eng.fullBoostSec[s.me], keys: 0,
     };
   }
   /** Banks the pending result, once. */

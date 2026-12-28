@@ -16,6 +16,7 @@ export const THEMES: Theme[] = [
   { id: 'candy', name: 'Candy Cloud', ink: 0, how: 'Reach level 5' },
   { id: 'starry', name: 'Starry Picnic', ink: 400, how: '400 Ink' },
   { id: 'beach', name: 'Bubblegum Beach', ink: 0, how: 'Reach Silver League' },
+  { id: 'moonlit', name: 'Moonlit Garden', ink: 0, how: '8 keys' },
 ];
 export const ACHIEVEMENTS = [
   { id: 'first-clear', name: 'First Clear', how: 'Claim 100% once' },
