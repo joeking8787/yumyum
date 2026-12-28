@@ -6,7 +6,7 @@ import { clampToArena, Grid } from './grid';
 import { BotController, type BotPreset } from './ai';
 import { PI, Prng, TAU, dcos, dequantize, dist, dsin, quantize, wrap, datan2 } from './prng';
 import { ROSTER, PALETTE, shade } from '../render/creatures';
-import type { Entity, GameModeId, GameState, LeagueId, PatternId } from './types';
+import type { Entity, GameModeId, GameState, LeagueId, MapSize, PatternId } from './types';
 
 export const DT = 1 / 60;
 /** Steering is read every 6 ticks (10 Hz) as one byte, live and in replays alike. */
@@ -19,7 +19,7 @@ const { ARENA_RADIUS_CLASSIC: RC, SPEED_CLASSIC: SC, GRID_SIZE_STANDARD: GS } = 
 export const MODES: Record<GameModeId, ModeInfo> = {
   classic: { name: 'Classic', blurb: 'Claim the whole arena. No clock.', radius: RC, speed: SC, grid: GS, limit: 0, league: 'paper' },
   blitz: { name: 'Blitz', blurb: '60 speedy seconds. Finish first!', radius: CONFIG.ARENA_RADIUS_BLITZ, speed: CONFIG.SPEED_BLITZ, grid: GS, limit: 60, league: 'slate' },
-  giant: { name: 'Giant Arena', blurb: 'A huge picnic with 12 bots.', radius: CONFIG.ARENA_RADIUS_GIANT, speed: SC, grid: CONFIG.GRID_SIZE_GIANT, limit: 0, league: 'bronze' },
+  giant: { name: 'Giant Arena', blurb: 'A huge picnic with room to roam.', radius: CONFIG.ARENA_RADIUS_GIANT, speed: SC, grid: CONFIG.GRID_SIZE_GIANT, limit: 0, league: 'bronze' },
   shrink: { name: 'Shrinking Zone', blurb: 'The edge creeps in after 30 seconds.', radius: RC, speed: SC, grid: GS, limit: CONFIG.SHRINK_DELAY_SEC + (RC - SHRINK_END_RADIUS) / CONFIG.SHRINK_RATE_PX_PER_SEC, league: 'silver' },
   crown: { name: 'Crown Hunt', blurb: 'Two minutes. Keep the crown for double Ink.', radius: RC, speed: SC, grid: GS, limit: 120, league: 'gold' },
 };
@@ -37,10 +37,19 @@ export const DIFFICULTY_BOTS = { easy: mix([E, 5]), normal: mix([N, 7]), hard: m
 
 /** The league sits in the seed's last digit, so a challenge code's seed rebuilds the same bots. */
 export const makeSeed = (league: number, random: number): number => Math.floor(random * 4e8) * 10 + league;
-export function botsForSeed(seed: number, mode: GameModeId): BotPreset[] {
+export function botsForSeed(seed: number, mode: GameModeId, players = 0, size: MapSize = 'large'): BotPreset[] {
   const bots = LEAGUE_BOTS[Math.min(6, seed % 10)].slice();
   while (mode === 'giant' && bots.length < 12) bots.push(bots[bots.length - 1]);
-  return bots;
+  return resize(bots, players ? players - 1 : Math.round(bots.length * mapScale(mode, size)));
+}
+/** Everyone on the map, counting people. 0 means "suit the map". */
+export const PLAYER_COUNTS = [0, 4, 7, 10, 13];
+export const MAP_SIZES: MapSize[] = ['small', 'medium', 'large'];
+/** Giant Arena always has its own full-size map. */
+export const mapScale = (mode: GameModeId, size: MapSize = 'large'): number => (mode === 'giant' ? 1 : CONFIG.MAP_SCALE[size]);
+/** Changes how many bots there are while keeping the mix of easy and hard ones. */
+export function resize(bots: BotPreset[], n: number): BotPreset[] {
+  return bots.length === n ? bots : Array.from({ length: n }, (_, i) => bots[Math.floor(i * bots.length / n)]);
 }
 
 export interface HumanSpec { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; }
@@ -50,6 +59,7 @@ export interface EngineOptions {
   humanRespawn?: boolean;
   /** Overrides the mode's clock. 0 means none. */
   limit?: number;
+  size?: MapSize;
   /** Share of a knocked-out critter's turf that goes to the winner, 0 to 1. The rest is freed. */
   landShare?: number;
 }
@@ -80,18 +90,21 @@ export class Engine {
   tick = 0;
   private readonly respawnAt = new Float64Array(16).fill(-1);
   private wallRadius: number;
+  private readonly radius: number;       // before any shrinking
+  /** Map size against the mode's full-size arena. */
+  readonly scale: number;
 
   constructor(readonly opts: EngineOptions) {
-    const m = MODES[opts.mode];
+    const m = MODES[opts.mode], k = this.scale = mapScale(opts.mode, opts.size), R = this.radius = m.radius * k;
     this.speed = m.speed;
-    this.limit = opts.limit ?? m.limit;
-    this.wallRadius = m.radius;
-    this.grid = new Grid(m.grid, m.radius);
+    this.limit = opts.limit ?? (opts.mode === 'shrink' ? CONFIG.SHRINK_DELAY_SEC + (R - SHRINK_END_RADIUS) / CONFIG.SHRINK_RATE_PX_PER_SEC : m.limit);
+    this.wallRadius = R;
+    this.grid = new Grid(Math.round(m.grid * k), R);
     this.rng = new Prng(opts.seed);
     this.bots = new BotController(this);
     this.state = {
       phase: 'playing', mode: opts.mode, elapsedSec: 0, entities: [], crownId: null, crownDebounceTimer: 0,
-      arenaRadius: m.radius, totalPlayableCells: this.grid.total,
+      arenaRadius: R, totalPlayableCells: this.grid.total,
     };
     const colors = PALETTE.filter((c) => !opts.humans.some((h) => h.color === c));
     const names = BOT_NAMES.slice();
@@ -113,7 +126,7 @@ export class Engine {
       });
     }
     opts.bots.forEach((p, i) => this.bots.add(opts.humans.length + i + 1, p));
-    for (const e of this.state.entities) this.spawn(e);
+    for (const e of this.state.entities) if (!this.spawn(e)) this.respawnAt[e.id] = 1;
   }
 
   entity(id: number): Entity { return this.state.entities[id - 1]; }
@@ -156,7 +169,7 @@ export class Engine {
       for (const o of this.state.entities) {
         if (!o.alive || o === e) continue;
         const d = dist(o.x - x, o.y - y);
-        if (o.isPlayer && !e.isPlayer && d < CONFIG.MIN_BOT_SPAWN_DIST_FROM_PLAYER) { ok = false; break; }
+        if (o.isPlayer && !e.isPlayer && d < CONFIG.MIN_BOT_SPAWN_DIST_FROM_PLAYER * this.scale) { ok = false; break; }
         near = Math.min(near, d);
       }
       if (ok && near > best) { best = near; bx = x; by = y; }
@@ -258,7 +271,7 @@ export class Engine {
     }
 
     if (s.mode === 'shrink' && s.elapsedSec > CONFIG.SHRINK_DELAY_SEC) {
-      s.arenaRadius = Math.max(SHRINK_END_RADIUS, MODES.shrink.radius - (s.elapsedSec - CONFIG.SHRINK_DELAY_SEC) * CONFIG.SHRINK_RATE_PX_PER_SEC);
+      s.arenaRadius = Math.max(SHRINK_END_RADIUS, this.radius - (s.elapsedSec - CONFIG.SHRINK_DELAY_SEC) * CONFIG.SHRINK_RATE_PX_PER_SEC);
       if (this.wallRadius - s.arenaRadius >= grid.cell / 2) {
         this.wallRadius = s.arenaRadius;
         grid.setRadius(s.arenaRadius);

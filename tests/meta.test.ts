@@ -1,16 +1,17 @@
 // @ts-nocheck
+import { REWARDS, buyReward, ownsReward } from '../src/meta/cabinet';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMatch, xpToNext } from '../src/meta/progression';
 import { rollover, questsFor } from '../src/meta/quests';
-import { buy, checkUnlocks } from '../src/meta/unlocks';
+import { buy, checkUnlocks, syncCosmetics } from '../src/meta/unlocks';
 import { defaultSave, loadSave, migrateSave, writeSave, SAVE_KEY } from '../src/storage/save';
 import { Recorder, GhostPlayer, decodeChallenge, encodeChallenge, toBase64Url } from '../src/ghosts/replay';
 import { Engine, botsForSeed, makeSeed } from '../src/game/engine';
 import { decodeMatrix, encodeQr, scanQr } from '../src/net/qr';
 
 const at = (d, h = 12) => new Date(2026, 0, d, h).getTime();
-const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, crownBoops: 0, fullBoostSec: 0, ...o });
+const R = (o = {}) => ({ kind: 'solo', mode: 'classic', pct: 10, kills: 2, score: 1500, clear100: false, deaths: 1, won: false, hadCrown: false, crownSec: 0, bestLoop: 5, durSec: 60, crownBoops: 0, fullBoostSec: 0, size: 'large', keys: 0, ...o });
 
 test('spec formulas', () => {
   const s = defaultSave(), r = applyMatch(s, R(), at(1));
@@ -70,4 +71,42 @@ test('a save from before outfits carries over', () => {
   assert.equal(s.progression.ink, 77); assert.equal(s.selected.outfit, 'none'); assert.deepEqual([...s.unlocks.outfits].sort(), ['acorn', 'explorer', 'flower']);
   old.selected.outfit = 'viking'; assert.equal(migrateSave(old).selected.outfit, 'none');
   s.selected.outfit = 'acorn'; assert.equal(migrateSave(JSON.parse(JSON.stringify(s))).selected.outfit, 'acorn');
+});
+test('smaller maps pay less for turf and clears, but the same for boops', () => {
+  const pay = (size, mode = 'classic') => { const s = defaultSave(), p = applyMatch(s, R({ size, mode, pct: 100, clear100: true, kills: 2 }), at(1)); return [...['Turf', 'Full clear', 'Boops'].map((l) => p.lines.find((x) => x[0] === l)[1]), p.trophies]; };
+  assert.deepEqual(pay('large'), [150, 120, 30, 374]); assert.deepEqual(pay('medium'), [120, 96, 30, 304]); assert.deepEqual(pay('small'), [90, 72, 30, 234]);
+  assert.deepEqual(pay('small', 'giant'), pay('large'));
+});
+test('match options load safely', () => {
+  const s = defaultSave(); assert.equal(s.settings.mapSize, 'medium'); assert.equal(s.settings.players, 0);
+  for (const [bad, good] of [[{ mapSize: 'huge', players: 99 }, ['medium', 0]], [{ mapSize: 'small', players: 10 }, ['small', 10]]]) { const t = migrateSave({ version: 2, settings: bad }).settings; assert.deepEqual([t.mapSize, t.players], good); }
+});
+test('keys bank once and buy each reward once', () => {
+  const s = defaultSave(), r = R({ keys: 3 }); applyMatch(structuredClone(s), r, at(1)); assert.equal(s.progression.keys, 0);
+  applyMatch(s, r, at(1)); assert.equal(s.progression.keys, 3);
+  assert.ok(!buyReward(s, 'mouse')); assert.ok(buyReward(s, 'comet')); assert.ok(!buyReward(s, 'comet'));
+  assert.equal(s.progression.keys, 0); assert.ok(s.unlocks.trails.includes('comet'));
+});
+test('the cabinet costs 40 keys, and spares become 25 Ink', () => {
+  const s = defaultSave(); s.progression.keys = 42; assert.equal(REWARDS.reduce((n, r) => n + r.keys, 0), 40);
+  for (const r of REWARDS) { assert.ok(!ownsReward(s, r)); assert.ok(buyReward(s, r.id), r.id); assert.ok(ownsReward(s, r)); }
+  assert.equal(s.progression.keys, 0); assert.equal(s.progression.ink, 50);
+  const p = applyMatch(s, R({ keys: 2 }), at(1)); assert.deepEqual(p.lines.find((l) => l[0] === 'Spare keys'), ['Spare keys', 50]); assert.equal(s.progression.keys, 0);
+});
+test('key rewards come only from keys', () => {
+  const s = defaultSave(); s.unlocks.unlockedCreatures.push('mouse', 'phoenix'); syncCosmetics(s.unlocks);
+  assert.ok(!s.unlocks.trails.includes('comet')); assert.ok(!s.unlocks.victoryFx.includes('firework'));
+  Object.assign(s.feats, { pct: 100, boops: 999, crownBoops: 99, fullBoostSec: 999, loop: 100 }); checkUnlocks(s); assert.ok(!s.unlocks.outfits.includes('wizard'));
+  assert.ok(!buy(s, 'theme', 'moonlit')); assert.ok(!buyReward(s, 'nonsense'));
+});
+test('only matches from the main menu bank keys, and old saves start with none', () => {
+  const s = defaultSave(); applyMatch(s, R({ kind: 'ghost', keys: 2 }), at(1)); assert.equal(s.progression.keys, 0);
+  assert.equal(migrateSave({ version: 2, progression: { ink: 5 } }).progression.keys, 0); assert.equal(migrateSave({ version: 2, progression: { keys: 7 } }).progression.keys, 7);
+});
+test('each map size keeps its own fastest clear, and an old record stays', () => {
+  const s = migrateSave({ version: 2, bestTimeTo100Sec: 250 }), clear = (size, durSec, mode = 'classic') => applyMatch(s, R({ size, mode, durSec, clear100: true, pct: 100 }), at(1));
+  clear('small', 80); clear('medium', 140); clear('small', 95);
+  assert.equal(s.bestTimeTo100Sec, 250); assert.deepEqual(s.fastest, { small: 80, medium: 140 });
+  clear('large', 240); assert.equal(s.bestTimeTo100Sec, 240); clear('small', 200, 'giant'); assert.equal(s.bestTimeTo100Sec, 200, 'Giant Arena counts as full size');
+  assert.deepEqual(migrateSave(JSON.parse(JSON.stringify(s))).fastest, { small: 80, medium: 140 });
 });

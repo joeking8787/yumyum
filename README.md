@@ -2,7 +2,7 @@
 
 An offline territory game in pastel papercraft. Steer a critter out of its turf, draw a ribbon, loop home, and everything inside is yours.
 
-TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no image or sound files apart from the app icons.
+TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no image or sound files apart from the app icons and three home-made voice recordings ([credits](src/audio/voices/CREDITS.md)).
 
     npm install
     npm run dev       # play while editing
@@ -10,6 +10,7 @@ TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no imag
     npm run preview   # serve dist/ with offline support
     npm test          # core, saves, ghosts and QR tests
     node tests/e2e.mjs        # plays the build in Chromium (needs Playwright)
+    node tests/audio.mjs      # renders every sound and checks levels (needs Playwright)
     node scripts/balance.mjs  # simulates matches to check that winning land stays fair
     node scripts/icons.mjs    # redraws the app icons (needs Playwright)
 
@@ -25,9 +26,11 @@ To put it on a phone, open the site once, then choose Add to Home Screen. After 
 - **Last one standing:** in Shrinking Zone, one critter can own the whole arena before the clock runs out. That counts as a full clear.
 - **Outfits:** headwear earned by a feat in one match from the main menu. It changes nothing but looks, and a friend on another phone sees the critter without it. The crown replaces it while worn.
 - **Names and faces:** tap your face on the menu to change either. A blank name uses the critter's, and namesakes in a two-player match get a " 2". Bots keep the same face every match. Neither changes how a match plays.
+- **Keys:** a gold key appears 20 seconds into a match from the main menu, and again 45 seconds after each one is won, up to three. Blitz has one, at 10 seconds. Close a loop around it, or boop whoever holds that ground. They stay yours after a knock-out. Six rewards in the Sticker Book cost 40 keys in total, and after that each spare key is worth 25 Ink.
 - **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
+- **Map and players:** Small, Medium and Large are 50%, 75% and 100% of each mode's width. Giant Arena has its own size. Smaller maps pay less for turf and clears. Auto picks the number of players from the league and the map.
 - **Winning a match:** a 100% clear, or first place when a timed mode ends.
 - **Two players:** Classic lasts 3 minutes. A knocked-out player returns after 3 seconds, and if both are out together the match ends.
 - **Rim cells:** heads stop 12 px from the wall, so cells beyond that are filled in when you enclose everything next to them.
 - **Steering:** read ten times a second as one byte, live as well as in replays. That is what makes ghosts replay exactly.
-- **Ghost codes:** the league is the last digit of the seed, so a code rebuilds the same bots. Codes starting `YUM.1` or `YUM.2` came before the current rules, and can't be raced. `YUM.3` codes came before faces and still race.
+- **Ghost codes:** the league is the last digit of the seed, so a code rebuilds the same bots. Current codes start `YUM.5` and carry the map size, number of players, and the player's name and face. `YUM.4` codes still work without a face. `YUM.3` codes do too, and use the full-size map. `YUM.1` and `YUM.2` came before the current rules, and can't be raced.

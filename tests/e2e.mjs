@@ -20,10 +20,19 @@ async function open(size, opts = {}, seed) {
 }
 const shot = (p, n) => (shots ? p.screenshot({ path: `${shots}/e-${n}.png` }) : null);
 const saved = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2')));
+/**
+ * Steers in tight circles until a sheet opens, going straight for `lead` ms first.
+ * Counts time as the game does, at most 50 ms a frame, so a busy computer can't stretch the turns.
+ */
+const circle = (p, lead = 340) => p.evaluate((lead) => {
+  const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'], send = (type, n) => document.body.dispatchEvent(new KeyboardEvent(type, { code: keys[n % 4], bubbles: true }));
+  let n = 0, last = performance.now(), spent = 340 - lead;
+  send('keydown', 0);
+  const turn = (now) => { spent += Math.min(50, now - last); last = now; if (spent > 340) { spent = 0; send('keyup', n); send('keydown', ++n); } if (document.querySelector('.sheet')) send('keyup', n); else requestAnimationFrame(turn); };
+  requestAnimationFrame(turn);
+}, lead);
 /** Runs out of home in a straight line, then circles into its own ribbon. */
-async function crash(p, keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) {
-  for (let i = 0; i < 60 && !(await p.$('.sheet')); i++) { const k = keys[i % 4]; await p.keyboard.down(k); await p.waitForTimeout(i === 0 ? 1500 : 390); await p.keyboard.up(k); }
-}
+async function crash(p) { await circle(p, 1500); await p.waitForSelector('.sheet', { timeout: 40000 }); }
 const tests = {
   async solo() {
     const p = await open([1100, 720]);
@@ -39,7 +48,7 @@ const tests = {
   async ghost() {
     const p = await open([1100, 720]);
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
-    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.4\./);
+    const code = await p.inputValue('#code'); assert.match(code, /^YUM\.5\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
     await p.fill('#code', 'YUM.2' + code.slice(5)); await p.click('text=Race this code'); assert.match(await p.textContent('#err'), /older version/);
     await p.fill('#code', code.slice(0, -4)); await p.click('text=Race this code'); assert.ok(await p.isVisible('#err'));
@@ -177,6 +186,45 @@ tests.duo = async () => {
   await p.keyboard.down('KeyW'); await p.keyboard.down('ArrowUp'); await p.waitForTimeout(1500); await p.keyboard.up('KeyW'); await p.keyboard.up('ArrowUp');
   for (let i = 0; i < 120 && !(await p.$('.sheet')); i++) { const w = ['KeyD', 'KeyS', 'KeyA', 'KeyW'][i % 4], k = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'][i % 4]; await p.keyboard.down(w); await p.keyboard.down(k); await p.waitForTimeout(390); await p.keyboard.up(w); await p.keyboard.up(k); }
   const title = await p.textContent('.sheet h2'); assert.match(title, /^(Joe wins!|joe 2 wins!|It’s a tie!)$/); assert.equal((await p.$$('.sheet canvas[data-face]')).length, 2); await shot(p, 'duo-end');
+};
+/** Map size and players are chosen on the menu, remembered, and used by the match. */
+tests.setup = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, unlocks: { modes: ['giant'] } }));
+  const size = p.locator('[data-v=size]'), players = p.locator('[data-v=players]');
+  assert.match(await size.textContent(), /Medium/); assert.match(await players.textContent(), /Auto \(6\)/); await shot(p, 'setup');
+  // By keyboard, so each press must leave the button focused for the next.
+  await size.focus(); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /Auto \(4\)/);
+  await players.click(); assert.match(await players.textContent(), /^Players4$/);
+  await p.reload(); await p.waitForSelector('text=Play'); assert.match(await size.textContent(), /Small/); assert.match(await players.textContent(), /^Players4$/);
+  await size.click(); await p.click('text=Play'); await p.waitForTimeout(400); assert.equal(await p.locator('#h-board li').count(), 4, 'four on the map, where Auto would show five'); await shot(p, 'small-map');
+  await p.keyboard.press('Escape'); await p.click('text=End match'); await p.click('[data-v=giant]'); assert.ok(await p.locator('.setup .chip').first().isDisabled());
+  await p.evaluate(() => { document.querySelector('#hero-name').textContent = 'Starlight Unicorn'; document.querySelector('#me-name').textContent = 'WWWWWWWWWWWW'; });
+  for (const [w, h] of [[320, 568], [375, 667], [390, 666], [390, 760], [390, 761], [844, 390], [1100, 720]]) {
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150); await shot(p, `setup-${w}`);
+    const hit = await p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('.side'), b = r('.nav'), c = r('.stats'), l = r('.logo'); return { nav: a.bottom <= b.top + 1, stats: l.top >= c.bottom - 6, y: [c.bottom, l.top, a.bottom, b.top] }; });
+    assert.ok(hit.nav && hit.stats, `menu overlaps at ${w}x${h}: ${hit.y}`);
+    assert.ok(await p.evaluate(() => { const r = document.querySelector('.who').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), `name button cut off at ${w}`);
+  }
+};
+/** Keys can be spent in the cabinet, and turn up during a solo match. */
+tests.keys = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, progression: { keys: 4 }, unlocks: { modes: ['blitz'] }, settings: { mapSize: 'large', players: 4 } }));
+  await p.click('text=Stickers'); await p.click('[data-act=tab][data-v=keys]'); assert.match(await p.textContent('.body'), /You have 4 keys/);
+  const row = (id) => p.locator(`[data-reward=${id}]`); assert.match(await row('phoenix').textContent(), /10 more to go/);
+  for (const w of [320, 390]) { await p.setViewportSize({ width: w, height: 844 }); const b = await p.locator('[data-act=tab][data-v=keys]').boundingBox(); assert.ok(b.x + b.width <= w - 8, `Keys tab hidden at ${w}`); } assert.ok(await row('phoenix').locator('button').isDisabled()); await shot(p, 'keys');
+  await row('comet').locator('button').click(); assert.match(await p.textContent('.body'), /You have 1 key(?!s)/); assert.match(await row('comet').textContent(), /Yours/); assert.match(await row('phoenix').textContent(), /13 more to go/);
+  await p.click('[data-act=tab][data-v=style]'); await p.click('[data-v="trail:comet"]'); assert.equal(await p.getAttribute('[data-v="trail:comet"]', 'aria-pressed'), 'true');
+  const save = await p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2'))); assert.equal(save.progression.keys, 1); assert.equal(save.selected.trail, 'comet');
+  await p.click('.sheet header button'); await p.click('[data-v=blitz]');
+  // Circling blind sometimes ends in a boop, so carry on with "Keep going", as a player would.
+  await p.click('text=Play');
+  for (let go = 0; ; go++) {
+    await circle(p);
+    if (await Promise.race([p.waitForSelector('text=A key has appeared', { timeout: 60000 }).then(() => true), p.waitForSelector('#primary', { timeout: 60000 }).then(() => false)])) break;
+    assert.ok(go < 8, 'no key message in three matches with two comebacks each');
+    await p.click(await p.locator('[data-act=revive]').count() ? '[data-act=revive]' : 'text=Play again');
+  }
+  await p.waitForTimeout(300); await shot(p, 'key-match');
 };
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */

@@ -26,7 +26,7 @@
 4. **Typing W, A, S, D or P in the name box:** letters appear and nothing else happens. (Task 3)
 5. **Racing an old `YUM.2` ghost, then choosing Play again:** it races again. (Task 2)
 
-> **Merged with `main`, 28 December:** `main` took `YUM.3` for a rules change, so the version with names and faces is `YUM.4`, and `YUM.3` replaces `YUM.2` below as the older code that still races. `NET_VERSION` is now 3.
+> **Merged with `main`, 28 December:** `main` took `YUM.3` and `YUM.4` for rules, map sizes and player counts, so the version with names and faces is `YUM.5`. `YUM.3` and `YUM.4` still race; `YUM.2` no longer does. Version numbers below are the originals.
 
 ## File Structure
 

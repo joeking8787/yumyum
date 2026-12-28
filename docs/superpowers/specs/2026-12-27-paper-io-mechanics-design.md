@@ -117,6 +117,20 @@ A new Keys tab in the Sticker Book holds the Key Cabinet. Everything is visible 
 - Together they cost 40 keys, or 20 to 40 matches at one or two keys each.
 - Once all six are owned, each new key becomes 25 Ink.
 
+## 5. Map size and players
+
+Added at the owner's request, because some games last too long.
+
+- The main menu has two buttons under the modes: **Map** (Small, Medium, Large) and **Players** (Auto, 4, 7, 10, 13, counting the player). Tap to step through. Both are remembered.
+- Small is half the old width and Medium three quarters, so they hold about a quarter and a half of the ground. Large is the original map. Giant Arena keeps its own size.
+- **New default: Medium and Auto.** Auto follows the league as before, with fewer critters on smaller maps so they aren't crowded.
+- Chosen numbers keep the league's mix of easy and hard bots.
+- Shrinking Zone ends sooner on smaller maps, because the wall has less ground to cross.
+- Turf and full-clear rewards are 60% on Small and 80% on Medium. Boops pay the same everywhere.
+- The first key distance scales with the map.
+- Two-player and two-phone matches use the same choices.
+- Ghost codes carry both, and move to version 4. Version 3 codes still work, because the rules didn't change.
+
 ## Effects on existing features
 
 - **Saves:** new fields have safe defaults, so current progress carries over. Test with a save made before this change.

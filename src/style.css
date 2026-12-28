@@ -33,21 +33,31 @@ button { cursor: pointer; touch-action: manipulation; }
 .hero { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(6px, 1.8vh, 18px); }
 .logo { display: flex; font-size: clamp(58px, min(19vw, 15vh), 118px); font-weight: 900; line-height: .95; letter-spacing: -.03em; }
 .logo span { display: inline-block; color: var(--c); -webkit-text-stroke: .055em #fff; paint-order: stroke fill; text-shadow: 0 .03em 0 var(--d), 0 .06em 0 var(--d), 0 .09em 0 var(--d), 0 .15em .12em rgba(78,59,84,.25); transform: rotate(var(--r)) translateY(var(--y)); }
-.picker { display: flex; align-items: center; gap: 8px; }
+.picker { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .picker canvas { width: clamp(110px, 21vh, 170px); height: clamp(110px, 21vh, 170px); }
 .round { width: 48px; height: 48px; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; }
 .name { font-size: 20px; font-weight: 800; text-align: center; }
 .who { display: flex; align-items: center; gap: 8px; max-width: 240px; margin: 6px auto 0; min-height: 48px; padding: 3px 16px 3px 5px; border: 0; border-radius: 26px; background: var(--paper); box-shadow: 0 3px 0 var(--line); }
 .who canvas { width: 42px; height: 42px; flex: none; } .who b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Short phones have no room for two lines here. */
+@media (max-height: 760px) and (orientation: portrait) {
+  .whose { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: calc(100vw - 28px); }
+  .whose .name { font-size: 17px; line-height: 1.1; } .whose .who { margin: 0; min-width: 0; min-height: 44px; } .whose .who canvas { width: 36px; height: 36px; }
+}
 .modes { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; padding: 4px 4px 10px; touch-action: pan-x; scrollbar-width: none; }
 .chip { flex: none; border: 2px solid transparent; background: var(--paper); border-radius: 14px; padding: 8px 14px; min-height: 44px; font-weight: 800; box-shadow: 0 3px 0 var(--line); }
 .chip[aria-pressed=true] { background: var(--butter); border-color: var(--ink); }
 .chip:disabled { color: var(--soft); background: #efe8e4; cursor: default; }
 .chip small { display: block; font-weight: 600; font-size: 13px; }
+.setup { display: flex; gap: 8px; } .setup .chip { min-width: 112px; padding: 5px 14px; line-height: 1.25; }
 .blurb { font-size: 15px; text-align: center; background: rgba(255,253,248,.85); border-radius: 12px; padding: 3px 14px; }
 .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-width: 620px; width: 100%; margin: 0 auto; }
 .nav .btn { padding: 9px 4px; font-size: 15px; }
 .update { justify-self: center; margin-bottom: 10px; }
+@media (max-height: 666px) and (orientation: portrait) {
+  .hero { gap: 5px; } .hero .logo { font-size: 48px; } .picker canvas { width: 88px; height: 88px; } .side { gap: 5px; }
+  .menu .btn.go { min-height: 50px; padding: 8px 30px; }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-content: center; justify-items: center; }
   .hero .logo { grid-column: 1; font-size: 74px; } .hero .pick { grid-column: 1; } .hero .side { grid-column: 2; grid-row: 1 / span 2; }
@@ -63,6 +73,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .body { overflow-y: auto; padding: 6px 20px 24px; touch-action: pan-y; overscroll-behavior: contain; display: grid; gap: 16px; align-content: start; }
 .dim { background: rgba(78,59,84,.24); display: grid; }
 .tabs { display: flex; flex: none; gap: 8px; padding: 2px 20px 12px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+/* All five fit on the narrowest phone, so none is hidden off the side. */
+.tabs .chip { flex: 1 1 auto; padding: 8px 4px; font-size: clamp(13px, 3.9vw, 16px); }
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
 .card { border: 3px solid transparent; border-radius: 18px; background: color-mix(in srgb, var(--c, #eee) 38%, #fff); padding: 8px 8px 12px; text-align: center; display: grid; justify-items: center; gap: 2px; align-content: start; font-weight: 600; }
 .card canvas { width: 86px; height: 86px; }
@@ -74,6 +86,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .line { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .line > div { flex: 1; } .line small { display: block; color: var(--soft); font-size: 14px; }
 .quest { background: #fbf1ea; border-radius: 16px; padding: 12px 14px; display: grid; gap: 8px; }
+.prize { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; } .prize canvas, .prize .swatch { width: 64px; height: 64px; } .prize small { display: block; color: var(--soft); font-size: 14px; } .prize .btn:disabled { opacity: 1; box-shadow: none; background: #efe8e4; color: var(--soft); }
+.stat canvas { width: 22px; height: 22px; }
 .quest .bar { width: 100%; height: 12px; } .quest.done { background: #dff5ea; } .quest.done .bar i { background: #5fbf97; }
 .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .dot { width: 44px; height: 44px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--line); padding: 0; }
@@ -116,6 +130,7 @@ textarea, input[type=text] { width: 100%; font-size: 16px; font-weight: 600; bor
 .board li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .board li.me { font-weight: 900; } .board b { font-variant-numeric: tabular-nums; font-weight: 800; }
 .score { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); }
 .score b, .p2score b { font-size: 34px; font-weight: 900; line-height: 1; display: block; font-variant-numeric: tabular-nums; -webkit-text-stroke: 5px rgba(255,255,255,.9); paint-order: stroke fill; }
+#h-keys { display: block; color: #8a5f1c; }
 .score span, .p2score span { font-size: 14px; font-weight: 800; -webkit-text-stroke: 3px rgba(255,255,255,.9); paint-order: stroke fill; }
 .clock { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); font-size: 24px; font-weight: 900; font-variant-numeric: tabular-nums; -webkit-text-stroke: 5px rgba(255,255,255,.9); paint-order: stroke fill; }
 .clock.low { color: #d4483f; }

@@ -3,6 +3,7 @@ import type { FeatId } from '../meta/outfits';
 
 export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
 export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
+export type MapSize = 'small' | 'medium' | 'large';
 export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown';
 
 /** The spec's eight patterns, plus the five extra ones its critter roster calls for. */
@@ -47,6 +48,7 @@ export interface GameState {
 
 export interface ProgressionState {
   ink: number;
+  keys: number;                // spent in the Key Cabinet
   xp: number;
   level: number;
   trophies: number;
@@ -91,7 +93,8 @@ export interface SaveDataV2 {
   highScorePoints: number;
   totalKills: number;
   gamesPlayed: number;
-  bestTimeTo100Sec: number | null;
+  bestTimeTo100Sec: number | null;                       // on a full-size map
+  fastest: Record<Exclude<MapSize, 'large'>, number>;   // the same on smaller maps, or 0
   activeCreatureId: string;
   selected: {
     skin: string;
@@ -120,5 +123,7 @@ export interface SaveDataV2 {
     patternMode: boolean;
     controlMode: 'joystick' | 'drag';
     difficulty: 'easy' | 'normal' | 'hard';
+    mapSize: MapSize;
+    players: number;           // everyone on the map, or 0 to suit the map and league
   };
 }

@@ -15,6 +15,7 @@ export const OUTFITS: Outfit[] = [
   { id: 'jester', name: 'Jester Hat', how: 'Boop the critter wearing the crown', feat: 'crownBoops', target: 1 },
   { id: 'goggles', name: 'Racing Goggles', how: 'Spend 10 seconds at full boost in one match', feat: 'fullBoostSec', target: 10 },
   { id: 'antenna', name: 'Star Antenna', how: 'Claim 20% in one loop', feat: 'loop', target: 20 },
+  { id: 'wizard', name: 'Wizard Hat', how: '6 keys' },     // no feat: only the Key Cabinet has it
 ];
 
 export function recordFeats(s: SaveDataV2, r: MatchResult): void {

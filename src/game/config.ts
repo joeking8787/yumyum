@@ -6,6 +6,7 @@ export const CONFIG = {
   ARENA_RADIUS_GIANT: 2200,            // world px
   ROUNDED_SQUARE_SIZE: 2800,           // optional alt mode width/height
   ROUNDED_SQUARE_CORNER_R: 320,        // corner radius px
+  MAP_SCALE: { small: 0.5, medium: 0.75, large: 1 },   // of each mode's radius, except Giant Arena's
   GRID_SIZE_STANDARD: 256,             // 256×256 Uint8Array (12.5 px/cell in Classic)
   GRID_SIZE_GIANT: 320,                // 320×320 Uint8Array for Giant Arena
   GRID_CELL_EMPTY: 0,
@@ -27,6 +28,16 @@ export const CONFIG = {
   BOOST_FADE_SEC: 2,                   // full to empty, away from the rim
   BOOST_GRACE_SEC: 0.5,                // a wobble this short is forgiven
   BOOST_MAX: 0.4,                      // extra speed at full boost
+
+  // Keys
+  KEY_FIRST_SEC: 20,
+  KEY_FIRST_BLITZ_SEC: 10,
+  KEY_NEXT_SEC: 45,                    // after the last one was won
+  KEY_MAX: 3,                          // per match
+  KEY_MAX_BLITZ: 1,
+  KEY_MIN_DIST: 600,                   // px from the player, scaled with the map
+  KEY_WALL_GAP: 60,
+  INK_PER_SPARE_KEY: 25,               // once the cabinet is empty
 
   // Trail & Collision
   TRAIL_SAMPLE_SPACING: 6,             // min px between trail vertices
@@ -68,6 +79,7 @@ export const CONFIG = {
   SHRINK_RATE_PX_PER_SEC: 12,
 
   // Progression & Caps
+  MAP_PAY: { small: 0.6, medium: 0.8, large: 1 },      // turf and clear rewards, because smaller maps fill faster
   INK_PER_PCT: 1.5,
   INK_PER_KILL: 15,
   INK_100_CLEAR_BONUS: 120,

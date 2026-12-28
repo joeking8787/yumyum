@@ -1,6 +1,7 @@
 import { CONFIG } from '../game/config';
 import { LEAGUE_IDS } from '../game/engine';
-import type { GameModeId, LeagueId, SaveDataV2 } from '../game/types';
+import type { GameModeId, LeagueId, MapSize, SaveDataV2 } from '../game/types';
+import { bankKeys } from './cabinet';
 import { recordFeats } from './outfits';
 import { creditDay, questInfo, rollover, updateQuest } from './quests';
 import { checkUnlocks } from './unlocks';
@@ -25,13 +26,14 @@ export const prestige = (level: number): number => Math.max(0, Math.floor((level
 
 export interface MatchResult {
   kind: 'solo' | 'ghost' | '2p' | 'p2p';
-  mode: GameModeId; pct: number; kills: number; score: number;
+  mode: GameModeId; size: MapSize; pct: number; kills: number; score: number;
   clear100: boolean;
   deaths: number;          // knock-outs, including the one that ended the match
   won: boolean;            // 100% clear, or first place when the clock ran out
   hadCrown: boolean; crownSec: number; bestLoop: number; durSec: number;
   crownBoops: number;      // boops of whoever wore the crown
   fullBoostSec: number;
+  keys: number;            // won during the match
   ghostBeaten?: boolean;
 }
 export interface Rewards { ink: number; xp: number; trophies: number; levels: number; lines: [label: string, ink: number][]; news: string[]; }
@@ -39,25 +41,27 @@ export interface Rewards { ink: number; xp: number; trophies: number; levels: nu
 /** Pays out one finished match. The only place a save's progress changes after play. */
 export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards {
   const p = s.progression, solo = r.kind === 'solo', lines: [string, number][] = [];
+  const pay = r.mode === 'giant' ? 1 : CONFIG.MAP_PAY[r.size];
   rollover(s, now);
   const add = (label: string, ink: number): void => { if (ink) lines.push([label, ink]); };
 
-  add('Turf', Math.round(r.pct * CONFIG.INK_PER_PCT));
+  add('Turf', Math.round(r.pct * CONFIG.INK_PER_PCT * pay));
   add('Boops', r.kills * CONFIG.INK_PER_KILL);
-  if (r.clear100) add('Full clear', CONFIG.INK_100_CLEAR_BONUS);
+  if (r.clear100) add('Full clear', Math.round(CONFIG.INK_100_CLEAR_BONUS * pay));
   if (solo && r.mode === 'crown' && r.hadCrown) add('Crown bonus', lines.reduce((n, l) => n + l[1], 0));
   if (r.ghostBeaten) { add('Ghost beaten', CONFIG.INK_GHOST_WIN_BONUS); s.multiplayer.ghostsBeaten++; }
 
   let trophies = 0;
   if (solo) {
     add('First match today', creditDay(s, now));
+    add('Spare keys', bankKeys(s, r.keys));
     const quest = (id: string, v: number): void => add(questInfo(id)?.name ?? '', updateQuest(s, id, v));
     quest('loop', r.bestLoop);
     quest('bounty', r.kills);
     if (r.clear100 && r.deaths === 0) quest('clear', 1);
 
     const before = p.trophies, penalty = r.deaths > 0 ? LEAGUES[leagueFor(p.trophies)].penalty : 0;
-    p.trophies = Math.max(0, before + Math.round(r.pct * 2) + r.kills * 12 + (r.clear100 ? 150 : 0) - penalty);
+    p.trophies = Math.max(0, before + Math.round(r.pct * 2 * pay) + r.kills * 12 + (r.clear100 ? Math.round(150 * pay) : 0) - penalty);
     trophies = p.trophies - before;
     p.league = LEAGUE_IDS[leagueFor(p.trophies)];
     p.totalCrownSec += r.crownSec;
@@ -65,7 +69,8 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
     if (r.clear100) {
       p.wins100++;
       if (r.deaths === 0) p.zeroDeathWins++;
-      if (s.bestTimeTo100Sec === null || r.durSec < s.bestTimeTo100Sec) s.bestTimeTo100Sec = r.durSec;
+      if (r.size !== 'large' && r.mode !== 'giant') s.fastest[r.size] = Math.min(s.fastest[r.size] || Infinity, r.durSec);
+      else if (s.bestTimeTo100Sec === null || r.durSec < s.bestTimeTo100Sec) s.bestTimeTo100Sec = r.durSec;
     }
     s.highScorePct = Math.max(s.highScorePct, r.pct);
     s.highScorePoints = Math.max(s.highScorePoints, r.score);

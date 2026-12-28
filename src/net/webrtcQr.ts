@@ -1,7 +1,7 @@
 import { CONFIG } from '../game/config';
 import type { Engine } from '../game/engine';
 import { fromBase64Url, toBase64Url } from '../ghosts/replay';
-import type { GameModeId, PatternId } from '../game/types';
+import type { GameModeId, MapSize, PatternId } from '../game/types';
 
 /*
  * Two phones on one Wi-Fi network or hotspot, no internet. The whole SDP boils down to a few
@@ -32,9 +32,9 @@ export function unpackSdp(text: string, kind: 'offer' | 'answer'): string {
     ...hosts.split(';').map((h, i) => { const [ip, port] = h.split('~'); return `a=candidate:${i + 1} 1 udp ${2113937151 - i} ${ip} ${port} typ host`; }), 'a=end-of-candidates', ''].join('\r\n');
 }
 
-export interface Roster { mode: GameModeId; seed: number; actors: { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
+export interface Roster { mode: GameModeId; size: MapSize; seed: number; actors: { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; human: boolean }[]; }
 /** Goes up whenever two phones on different builds could no longer share a match. */
-export const NET_VERSION = 3;
+export const NET_VERSION = 4;
 export type Control =
   /** Older builds send no name or face, and ignore ours. */
   | { t: 'hello'; v?: number; creatureId: string; name?: string; face?: string }

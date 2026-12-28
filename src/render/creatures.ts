@@ -6,8 +6,8 @@ import { drawOutfit } from './outfits';
 export const PALETTE = ['#FFC4A3', '#A8E6CF', '#D4BBF9', '#9CD6FF', '#FFF0A5', '#FFA8C5', '#FF9E91', '#B8D8BA', '#B2C2FF'] as const;
 const [PEACH, MINT, LAV, SKY, BUTTER, BERRY, CORAL, SAGE, PERI] = PALETTE;
 
-export type TrailStyle = 'dots' | 'washi' | 'ticks' | 'zigzag' | 'stitch' | 'dash' | 'confetti' | 'puffs' | 'glow' | 'rainbow';
-export type FxShape = 'heart' | 'star' | 'triangle' | 'bubble' | 'leaf' | 'drop' | 'crystal';
+export type TrailStyle = 'dots' | 'washi' | 'ticks' | 'zigzag' | 'stitch' | 'dash' | 'confetti' | 'puffs' | 'glow' | 'rainbow' | 'comet';
+export type FxShape = 'heart' | 'star' | 'triangle' | 'bubble' | 'leaf' | 'drop' | 'crystal' | 'firework';
 export type Tier = 'Starter' | 'Common' | 'Rare' | 'Epic' | 'Legend' | 'Secret';
 
 /** group(b body, l/r left/right part, t tail), paint, then three points. */
@@ -87,6 +87,17 @@ export const ROSTER: Critter[] = [
   mk('unicorn', 'Starlight Unicorn', 'Secret', PERI, 'sparkle', 'rainbow', 'star', 0, 'Claim 100% without a single knock-out', [
     ['t', 'c', -0.5, -0.65, -1.15, -0.35, -0.75, 0.05], ['t', 'v', -0.8, -0.2, -1.3, 0.3, -0.7, 0.4], ['t', 'M', -0.72, 0.2, -1.15, 0.85, -0.45, 0.72],
     ...pair('W', -0.7, -0.95, -0.72, -0.35, -0.3, -0.55), ...head(0.8, -0.58, 0.68, 'W'), ['b', 'y', -0.2, -0.55, 0, -1.55, 0, -0.5], ['b', 'Y', 0, -0.5, 0, -1.55, 0.2, -0.55], ['b', 'p', -0.42, 0.68, 0, 0.2, 0.42, 0.68]]),
+  // Key rewards. They stay last, because bots draw from the first 17.
+  mk('mouse', 'Lantern Mouse', 'Epic', PERI, 'dots', 'dots', 'star', 0, '5 keys', [
+    ['t', 'd', -0.45, 0.72, -1.05, 1.0, -0.6, 0.5], ['t', 'd', -1.05, 1.0, -1.3, 0.55, -0.85, 0.72],
+    ['t', 'O', -1.48, 0.02, -0.98, 0.02, -1.23, -0.3], ['t', 'y', -1.48, 0.02, -0.98, 0.02, -1.23, 0.62],
+    ...pair('d', -1.02, -0.42, -0.95, -1.08, -0.3, -0.42), ...pair('d', -0.95, -1.08, -0.4, -1.12, -0.3, -0.42), ...pair('p', -0.84, -0.5, -0.76, -0.92, -0.38, -0.5),
+    ...head(0.8, -0.52, 0.7), ['b', 'w', -0.44, 0.7, 0, 0.08, 0.44, 0.7], ['b', 'p', -0.11, 0.22, 0.11, 0.22, 0, 0.37]], { round: 0.2, whiskers: true }),
+  mk('phoenix', 'Phoenix', 'Legend', CORAL, 'feathers', 'glow', 'leaf', 0, '14 keys', [
+    ['t', 'Y', -0.35, 0.7, -1.15, 1.1, -0.7, 0.45], ['t', 'O', -0.3, 0.78, -0.72, 1.32, -0.2, 0.9], ['t', 'y', -0.5, 0.55, -1.38, 0.62, -0.65, 0.25],
+    ...pair('Y', -0.6, 0.35, -1.4, -0.75, -1.25, 0.1), ...pair('O', -0.55, 0.45, -1.25, 0.1, -0.95, 0.6),
+    ['b', 'O', -0.4, -0.5, -0.42, -1.12, 0.05, -0.55], ['b', 'O', 0.4, -0.5, 0.42, -1.12, -0.05, -0.55], ['b', 'y', -0.22, -0.52, 0, -1.45, 0.22, -0.52],
+    ...head(0.82, -0.6, 0.76), ['b', 'y', -0.44, 0.74, 0, 0.3, 0.44, 0.74], ['b', 'Y', -0.17, 0.12, 0.17, 0.12, 0, 0.46]], {}),
 ];
 export const critter = (id: string): Critter => ROSTER.find((c) => c.id === id) ?? ROSTER[0];
 
@@ -113,7 +124,7 @@ function lit(color: string, k: number): string {
 export interface Pose { t: number; turn: number; blink: boolean; squash: number; flip: boolean; crown: boolean; tint?: string; alpha?: number; outfit?: OutfitId; /** Fixed swing, instead of one worked out from t and turn. */ wig?: number; }
 
 const SUN_X = -0.651, SUN_Y = -0.759;
-const pts = new Float64Array(12 * 6);
+const pts = new Float64Array(Math.max(...ROSTER.map((c) => c.tris.length)) * 6);
 
 const swing = (t: number, turn: number): number => Math.sin(t * 9) * (0.08 + Math.abs(turn) * 0.14 / 3.8);
 
