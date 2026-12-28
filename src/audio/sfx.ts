@@ -1,3 +1,6 @@
+import hallelujahUrl from './voices/hallelujah.mp3';
+import yumUrl from './voices/yum.mp3';
+
 const PENTATONIC = [0, 2, 4, 7, 9];
 /** Notes of a pentatonic scale, counted from C5. Any run of them sounds sweet. */
 const note = (i: number): number => 523.25 * 2 ** (Math.floor(i / 5) + PENTATONIC[((i % 5) + 5) % 5] / 12);
@@ -15,18 +18,11 @@ export class Streak {
 }
 const vary = (f: number, by = 0.04): number => f * (1 + (Math.random() * 2 - 1) * by);
 
-/** Mouth shapes: three resonances in Hz, how strong each is, and how loud the whole sound is. */
-const MOUTH = {
-  a: [800, 1200, 2700, 1, 0.7, 0.3, 1], e: [530, 1850, 2550, 1, 0.55, 0.35, 0.9], u: [330, 850, 2300, 1.1, 0.5, 0.06, 0.85],
-  l: [360, 1150, 2700, 0.8, 0.2, 0.1, 0.4], y: [290, 2250, 2950, 0.9, 0.5, 0.35, 0.6], uh: [680, 1250, 2600, 1, 0.75, 0.3, 1], m: [260, 1000, 2200, 1.2, 0.05, 0.02, 0.5],
-};
-/** [seconds, shape]. Repeating a shape holds it. */
-type Lips = [number, keyof typeof MOUTH][];
-interface Voice { at: number; dur: number; vol: number; lips: Lips; pitch: [number, number][]; size: number; singers: number[]; vibrato: number; to: AudioNode; }
+type Clip = 'yum' | 'hallelujah';
 
 interface Hiss { gain: GainNode; band: BiquadFilterNode; level: number; }
 
-/** Every sound is synthesised. Nothing plays until the first tap unlocks the AudioContext. */
+/** Everything but the two voices is synthesised. Nothing plays until the first tap unlocks the AudioContext. */
 export class Sfx {
   on = true;
   private ctx: AudioContext | null = null;
@@ -39,7 +35,9 @@ export class Sfx {
   private wind: Hiss | null = null;
   private drawing = 0;
   private lastPeel = -1;
-  private hall: ConvolverNode | null = null;
+  private readonly clips: Partial<Record<Clip, AudioBuffer>> = {};
+  /** Settles once the recordings are ready to play. */
+  ready: Promise<unknown> = Promise.resolve();
   private lastVictory = -Infinity;
   private readonly streak = new Streak();
 
@@ -59,6 +57,7 @@ export class Sfx {
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.glide = this.hiss(2600, 0.7); this.wind = this.hiss(400, 0.9);
       this.ambient(this.wantHum);
+      this.ready = Promise.all([this.load('yum', yumUrl), this.load('hallelujah', hallelujahUrl)]);
     } catch { this.ctx = null; }
   }
   /** Quiets everything while the game is hidden. */
@@ -103,41 +102,17 @@ export class Sfx {
   }
   /** The body of a hit: a quick drop, pitched high enough for phone speakers. */
   private thump(at: number, vol: number, f = 260): void { this.tone(f, at, 0.1, 'triangle', vol, f / 3.2, 0.002); this.paper(at, 0.008, vol * 0.7, 3200); }
-  /** A sung or spoken voice: buzzing vocal cords shaped by a moving mouth. */
-  private voice(v: Voice): void {
-    const now = this.now();
-    if (now === null) return;
-    const c = this.ctx!, t = now + v.at, cords = c.createGain(), end = t + v.dur + 0.05;
-    cords.gain.value = 1 / v.singers.length;
-    for (const cents of v.singers) {
-      const o = c.createOscillator();
-      o.type = 'sawtooth'; o.detune.value = cents; o.frequency.setValueAtTime(v.pitch[0][1], t);
-      for (const [at, f] of v.pitch) o.frequency.linearRampToValueAtTime(f, t + at);
-      if (v.vibrato) {
-        const l = c.createOscillator(), depth = c.createGain();
-        l.frequency.value = 5.2 + cents / 40; depth.gain.setValueAtTime(0, t); depth.gain.linearRampToValueAtTime(v.vibrato, t + v.dur * 0.7);
-        l.connect(depth).connect(o.detune); l.start(t); l.stop(end);
-      }
-      o.connect(cords); o.start(t); o.stop(end);
-    }
-    const last = v.lips[v.lips.length - 1][0];
-    for (let k = 0; k < 3; k++) {
-      const b = c.createBiquadFilter(), g = c.createGain();
-      b.type = 'bandpass'; b.Q.value = [4, 7, 9][k]; g.gain.setValueAtTime(0, t); b.frequency.setValueAtTime(MOUTH[v.lips[0][1]][k] * v.size, t);
-      for (const [at, shape] of v.lips) { const m = MOUTH[shape]; b.frequency.linearRampToValueAtTime(m[k] * v.size, t + at); g.gain.linearRampToValueAtTime(m[k + 3] * m[6] * v.vol, t + at); }
-      g.gain.linearRampToValueAtTime(0, Math.max(t + last + 0.01, t + v.dur));
-      cords.connect(b).connect(g).connect(v.to);
-    }
+  /** Plays a recording. False means it hasn't loaded, so the caller can fall back. */
+  private play(clip: Clip, at: number, vol: number, rate = 1): boolean {
+    const now = this.now(), buffer = this.clips[clip];
+    if (now === null || !buffer) return false;
+    const s = this.ctx!.createBufferSource(), g = this.ctx!.createGain();
+    s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = vol;
+    s.connect(g).connect(this.out!); s.start(now + at);
+    return true;
   }
-  /** A small stone hall for the choir, made the first time it sings. */
-  private room(): AudioNode {
-    if (!this.hall) {
-      const c = this.ctx!, len = Math.floor(c.sampleRate * 0.9), buf = c.createBuffer(2, len, c.sampleRate);
-      for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
-      this.hall = c.createConvolver(); this.hall.buffer = buf;
-      const wet = c.createGain(); wet.gain.value = 0.4; this.hall.connect(wet).connect(this.out!);
-    }
-    return this.hall;
+  private async load(clip: Clip, url: string): Promise<void> {
+    try { this.clips[clip] = await this.ctx!.decodeAudioData(await (await fetch(url)).arrayBuffer()); } catch { /* the game plays on without it */ }
   }
   private hiss(f: number, q: number): Hiss {
     const c = this.ctx!, s = c.createBufferSource(), band = c.createBiquadFilter(), gain = c.createGain();
@@ -182,33 +157,18 @@ export class Sfx {
     if (who === 'win') { this.thump(0, 0.8); this.pop(0, vary(520), 0.4); this.yum(); this.crackle(0.02, 0.2, 7, 0.4, 3000, 6500); return; }
     this.thump(0, 0.22); this.pop(0, vary(420), 0.3); this.crackle(0.04, 0.2, 4, 0.2, 3000, 6500);
   }
-  /** "Yum yum!" in a tiny voice, the second one higher. */
+  /** "Yum yum!": one recorded "yum" sped up into a tiny voice, the second one higher. */
   private yum(): void {
     const tune = vary(1, 0.05);
-    [[0.03, 330], [0.35, 410]].forEach(([at, f]) => this.voice({
-      at, dur: 0.31, vol: 1.5, size: 1.28, singers: [0], vibrato: 0, to: this.out!,
-      lips: [[0.012, 'y'], [0.06, 'y'], [0.115, 'uh'], [0.175, 'uh'], [0.21, 'm'], [0.27, 'm']],
-      pitch: [[0, f * tune], [0.12, f * 1.22 * tune], [0.31, f * 0.92 * tune]],
-    }));
+    this.play('yum', 0.02, 1.1, 1.55 * tune); this.play('yum', 0.34, 1.1, 1.8 * tune);
   }
   crown(): void { [784, 988, 1175, 1568].forEach((f, i) => { this.marimba(i * 0.075, f, 0.55, 0.5); this.thump(i * 0.075, 0.25, 380); }); }
-  /** A four-part choir sings "Hallelujah!" to Handel's 1741 tune. */
+  /** A choir sings "Hallelujah!" */
   victory(): void {
     const now = this.now();
     if (now === null || now - this.lastVictory < 3) return;     // a full clear and the result screen both ask for it
     this.lastVictory = now;
-    const bus = this.ctx!.createGain();
-    bus.connect(this.out!); bus.connect(this.room());
-    // Soprano, alto, tenor and bass, one note for each of Hal-le-lu-jah.
-    for (const [a, b, c, d, vol, size] of [[587.3, 440, 493.9, 440, 0.6, 1.12], [440, 370, 392, 370, 0.5, 1.08], [370, 293.7, 293.7, 293.7, 0.5, 0.98], [146.8, 146.8, 196, 146.8, 0.65, 0.92]]) {
-      this.voice({
-        at: 0.03, dur: 2.4, vol, size, singers: [-11, 0, 9], vibrato: 16, to: bus,
-        lips: [[0.04, 'a'], [0.42, 'a'], [0.49, 'l'], [0.55, 'l'], [0.61, 'e'], [0.76, 'e'], [0.83, 'l'], [0.89, 'l'], [0.96, 'u'], [1.12, 'u'], [1.19, 'y'], [1.25, 'y'], [1.33, 'a'], [2.05, 'a']],
-        pitch: [[0, a], [0.5, a], [0.54, b], [0.84, b], [0.88, c], [1.18, c], [1.23, d]],
-      });
-    }
-    this.paper(0, 0.09, 0.5, 1300, 1100, 1, 0.03);              // the breath of the H
-    for (const at of [0.03, 1.25]) this.thump(at, 0.6, 220);
+    if (this.play('hallelujah', 0, 1.3)) this.thump(0, 0.6, 220); else this.crown();
   }
   tap(): void { this.pop(0, vary(760), 0.8); this.thump(0, 0.4, 420); }
   coin(): void { this.thump(0, 0.35, 480); for (const [f, at] of [[1568, 0], [2093, 0.075]]) { this.tone(f, at, 0.28, 'sine', 0.42); this.tone(f * 2.76, at, 0.09, 'sine', 0.16); } }
