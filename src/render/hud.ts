@@ -1,7 +1,9 @@
 import { CONFIG } from '../game/config';
 import type { Engine } from '../game/engine';
-import type { Vec2 } from '../game/types';
+import type { Entity, Vec2 } from '../game/types';
 import type { Stick } from '../input/dualPointer';
+import { drawCrown } from './creatures';
+import { faceSprite } from './faces';
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -40,7 +42,7 @@ export class Hud {
     this.root.className = `hud${info.duo ? ' duo' : ''}${info.flip ? ' flip' : ''}`;
     this.root.innerHTML = `<div class="score"><b id="h-pct"></b><span id="h-sub"></span><span id="h-keys"></span></div>
       ${info.duo ? '<div class="p2score"><b id="h-pct2"></b><span id="h-sub2"></span></div>' : ''}
-      <div class="clock" id="h-clock"></div><div class="race" id="h-race" hidden></div><ol class="board" id="h-board"></ol>
+      <div class="clock" id="h-clock"></div><div class="race" id="h-race" hidden></div><ol class="board" id="h-board">${'<li><canvas width="66" height="78" aria-hidden="true"></canvas><span></span><b></b></li>'.repeat(Math.min(5, eng.state.entities.length))}</ol>
       <canvas id="mini" width="224" height="224"></canvas>
       <button class="btn" id="pause" data-act="pause" aria-label="Pause"><i></i></button>
       <div id="h-sticks"></div>${info.tip ? `<div class="tip" id="h-tip">${esc(info.tip)}</div>` : ''}`;
@@ -70,9 +72,23 @@ export class Hud {
     if (!this.info.duo) {
       const rank = eng.ranking(), rows = rank.slice(0, 5), me = eng.entity(this.info.me);
       if (!rows.includes(me)) rows[4] = me;
-      $('h-board').innerHTML = rows.map((e) => `<li class="${e.id === this.info.me ? 'me' : ''}"><i style="background:${e.color}"></i><span>${rank.indexOf(e) + 1}. ${esc(e.name)}</span><b>${eng.pct(e.id).toFixed(1)}</b></li>`).join('');
+      rows.forEach((e, i) => this.row(i, e, rank.indexOf(e) + 1, eng));
     }
     this.minimap(eng, keys?.spot);
+  }
+
+  private row(i: number, e: Entity, place: number, eng: Engine): void {
+    const li = $('h-board').children[i] as HTMLElement | undefined;
+    if (!li) return;
+    const [pic, name, pct] = li.children as unknown as [HTMLCanvasElement, HTMLElement, HTMLElement], crown = eng.state.crownId === e.id;
+    li.className = e.id === this.info.me ? 'me' : '';
+    name.textContent = `${place}. ${e.name}`; pct.textContent = eng.pct(e.id).toFixed(1);
+    const key = `${e.face}${e.color}${crown ? '+' : ''}`;
+    if (li.dataset.key === key) return;
+    li.dataset.key = key;
+    const g = pic.getContext('2d')!;
+    g.clearRect(0, 0, 66, 78); g.drawImage(faceSprite(e.face, e.color, 66), 0, 12, 66, 66);
+    if (crown) { g.save(); g.translate(33, 23); g.scale(21, 21); drawCrown(g); g.restore(); }
   }
 
   private minimap(eng: Engine, key?: Vec2 | null): void {

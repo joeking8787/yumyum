@@ -1,15 +1,18 @@
 import { CONFIG } from '../game/config';
 import { Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed } from '../game/engine';
 import type { GameModeId, MapSize } from '../game/types';
+import { LABEL_MAX, cleanFace, cleanName, faceFor } from '../meta/faces';
 import { ROSTER, critter } from '../render/creatures';
 
 export interface GhostChallengeCode {
-  v: 4;            // 2: winners take land, and riding the edge boosts. 3: quicker boost, unbroken strips. 4: map size and players
+  /** 2: winners take land, and riding the edge boosts. 3: quicker boost, unbroken strips. 4: map size and players. 5: any name, plus a face. */
+  v: 3 | 4 | 5;
   seed: number;
   mode: GameModeId;
   size: MapSize;
   players: number; // 0 suits the map and league
   name: string;
+  face: string;
   creatureId: string;
   pct: number;
   kills: number;
@@ -47,11 +50,25 @@ export class Recorder {
   bytes(): Uint8Array { return Uint8Array.from(this.buf); }
 }
 
-const body = (g: Omit<GhostChallengeCode, 'crc32'>): string =>
-  [g.v, g.seed.toString(36), g.mode, g.name.replace(/[^\w-]/g, '_'), g.creatureId, Math.round(g.pct * 100), g.kills, Math.round(g.durMs), g.size, g.players, g.bytes].join('.');
+type Unsigned = Omit<GhostChallengeCode, 'crc32' | 'v'>;
+/** Always writes the newest version. */
+const body = (g: Unsigned): string =>
+  [5, g.seed.toString(36), g.mode, toBase64Url(new TextEncoder().encode(g.name)), g.creatureId, Math.round(g.pct * 100), g.kills, Math.round(g.durMs), g.size, g.players, g.bytes, g.face].join('.');
+
+/** The name and face in a split-up code, or null if either is not one the game could have written. */
+function owner(p: string[]): { name: string; face: string } | null {
+  if (p[1] !== '5') {
+    const name = p[4].replace(/_/g, ' ');
+    return /^\w[\w-]{0,15}$/.test(p[4]) ? { name, face: faceFor(name) } : null;
+  }
+  try {
+    const name = new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(p[4])), face = p[12];
+    return name && name === cleanName(name, LABEL_MAX) && face && face === cleanFace(face) ? { name, face } : null;
+  } catch { return null; }
+}
 
 /** Dot-separated and URL-safe, about a quarter shorter than base64 over JSON, which keeps the QR scannable. */
-export function encodeChallenge(g: Omit<GhostChallengeCode, 'crc32'>): string {
+export function encodeChallenge(g: Unsigned): string {
   const b = body(g);
   return `YUM.${b}.${crc32(b).toString(36)}`;
 }
@@ -62,22 +79,24 @@ export const isOldChallenge = (text: string): boolean => /^YUM\.[12]\./.test(tex
 /** Returns null for anything malformed, oversized or altered. */
 export function decodeChallenge(text: string): GhostChallengeCode | null {
   const p = text.replace(/\s+/g, '').split('.');
-  if (p[0] !== 'YUM' || !(p[1] === '4' && p.length === 13 || p[1] === '3' && p.length === 11)) return null;
-  const crc = parseInt(p[p.length - 1], 36), sum = crc32(p.slice(1, -1).join('.'));
+  if (p[0] !== 'YUM' || !(p[1] === '5' && p.length === 14 || p[1] === '4' && p.length === 13 || p[1] === '3' && p.length === 11)) return null;
+  const v = +p[1] as 3 | 4 | 5, crc = parseInt(p[p.length - 1], 36), sum = crc32(p.slice(1, -1).join('.'));
   // Version 3 played by the same rules, always on the full-size map.
   if (p[1] === '3') p.splice(9, 0, 'large', '0');
   const size = p[9] as MapSize, players = +p[10], bytes = p[11];
   if (!MAP_SIZES.includes(size) || !PLAYER_COUNTS.includes(players)) return null;
   if (bytes.length > Math.ceil(CONFIG.REPLAY_MAX_DECODED_BYTES * 4 / 3) || sum !== crc) return null;
   const mode = p[3] as GameModeId;
-  if (!Object.hasOwn(MODES, mode) || !ROSTER.some((c) => c.id === p[5]) || !/^\w[\w-]{0,15}$/.test(p[4])) return null;
+  if (!Object.hasOwn(MODES, mode) || !ROSTER.some((c) => c.id === p[5])) return null;
+  const who = owner(p);
+  if (!who) return null;
   const [seed, pct, kills, durMs] = [parseInt(p[2], 36), +p[6] / 100, +p[7], +p[8]];
   if (![seed, pct, kills, durMs].every((n) => Number.isFinite(n) && n >= 0) || seed >= 2 ** 32 || pct > 100 || kills > 9999) return null;
   try {
     const len = fromBase64Url(bytes).length;
     if (!len || len > CONFIG.REPLAY_MAX_DECODED_BYTES) return null;
   } catch { return null; }
-  return { v: 4, seed, mode, size, players, name: p[4].replace(/_/g, ' '), creatureId: p[5], pct, kills, durMs, bytes, crc32: crc };
+  return { v, seed, mode, size, players, ...who, creatureId: p[5], pct, kills, durMs, bytes, crc32: crc };
 }
 
 /** Re-runs a recorded match in a second engine. */
@@ -94,7 +113,7 @@ export class GhostPlayer {
     this.lastTick = Math.round(code.durMs * 60 / 1000);
     this.engine = new Engine({
       mode: code.mode, size: code.size, seed: code.seed, bots: botsForSeed(code.seed, code.mode, code.players, code.size),
-      humans: [{ name: code.name, creatureId: c.id, color: c.color, pattern: c.pattern }],
+      humans: [{ name: code.name, face: code.face, creatureId: c.id, color: c.color, pattern: c.pattern }],
     });
   }
 

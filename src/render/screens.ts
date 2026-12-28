@@ -9,6 +9,9 @@ import { OUTFITS, type Outfit, type OutfitId } from '../meta/outfits';
 import { REWARDS, ownsReward, type Reward } from '../meta/cabinet';
 import { PALETTE, ROSTER, critter, drawCritter, shade, type Critter } from './creatures';
 import { drawKey, shapePath, strokeRibbon } from './renderer';
+import { CHARACTERS, ITEM_MATCHES, ownsCharacter, ownsItem } from '../meta/characters';
+import { FACE_PARTS, cleanFace, faceParts, withPart, type FacePart } from '../meta/faces';
+import { BACKDROPS, OPTION_NAMES, faceSprite } from './faces';
 import { esc, keyCount } from './hud';
 
 /* Pure HTML builders. Clicks are handled in app.ts through data-act and data-v. */
@@ -21,6 +24,30 @@ export const sheet = (title: string, body: string, back = 'menu', tabs = ''): st
 const LETTERS: [string, string, string, number, number][] = [['Y', '#FF9E91', '#D9675B', -7, 0], ['u', '#FFC46B', '#D68F2E', 4, 4], ['m', '#7FD6B4', '#43A580', -3, 0], ['Y', '#8CC9F7', '#4A93CC', 6, -3], ['u', '#C3A4F5', '#8A67C9', -5, 4], ['m', '#FF93B8', '#D25A85', 5, 0]];
 const logo = `<h1 class="logo" aria-label="YumYum">${LETTERS.map(([l, c, d, r, y]) => `<span aria-hidden="true" style="--c:${c};--d:${d};--r:${r}deg;--y:${y}%">${l}</span>`).join('')}</h1>`;
 
+const facePic = (face: string, size: number, extra = ''): string => `<canvas data-face="${face}" width="${size}" height="${size}" ${extra}></canvas>`;
+/** Shows a player's face and name. Tapping it opens the face maker. */
+function meButton(s: SaveDataV2, who: 1 | 2, blank = 'Add your name'): string {
+  const p = s.profile, name = who === 1 ? p.name : p.name2;
+  return `<button class="who" data-act="edit-face" data-v="${who}" aria-label="${esc(name || blank)}. Change name and picture">${facePic(who === 1 ? p.face : p.face2, 96, 'aria-hidden="true"')}<b${who === 1 ? ' id="me-name"' : ''}>${esc(name || blank)}</b></button>`;
+}
+
+export type FaceTab = FacePart;
+const FACE_TABS: Record<FaceTab, string> = { character: 'Who', item: 'Items', eyes: 'Eyes', mouth: 'Mouth', background: 'Colour' };
+export function faceScreen(s: SaveDataV2, tab: FaceTab, who: 1 | 2, back: string): string {
+  const p = s.profile, face = who === 1 ? p.face : p.face2, parts = faceParts(face), me = CHARACTERS[parts[0]], n = s.plays[me.id];
+  const on = (i: number): string => pressed(parts[FACE_PARTS.indexOf(tab)] === i);
+  /** A choice with a name under it. `need` says how to unlock it, or is blank once it is owned. */
+  const named = (name: string, i: number, need: string): string => `<button class="card" data-act="face" data-v="${tab}:${i}" ${on(i)} ${need ? 'disabled' : ''}>${facePic(withPart(face, tab, i), 172, 'aria-hidden="true"')}<b>${name}</b>${need ? `<small>${need}</small>` : ''}</button>`;
+  const options = tab === 'character' ? `<div class="faces named">${CHARACTERS.map((c, i) => named(c.name, i, ownsCharacter(s, i) ? '' : `Level ${c.level}`)).join('')}</div>`
+    : tab === 'item' ? `<p class="note">Finish matches with ${me.name} as your picture to unlock these.</p><div class="faces named">${['None', ...me.items].map((name, i) => named(name, i, ownsItem(s, parts[0], i) ? '' : `${Math.min(n, ITEM_MATCHES[i - 1])} of ${ITEM_MATCHES[i - 1]}`)).join('')}</div>`
+    : tab === 'background' ? `<div class="opts">${BACKDROPS.map(([name, colour], i) => `<button class="dot" style="--c:${colour}" aria-label="Background: ${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}></button>`).join('')}</div>`
+    : `<div class="faces">${OPTION_NAMES[tab].map((name, i) => `<button class="card" aria-label="${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}>${facePic(withPart(face, tab, i), 172)}</button>`).join('')}</div>`;
+  return sheet(who === 1 ? 'Your picture' : 'Player 2’s picture', `<div class="try"><div class="mug">${facePic(face, 330, `id="face" role="img" aria-label="${me.name}"`)}
+      <div><label for="name"><b>Name</b></label><input type="text" id="name" data-who="${who}" value="${esc(who === 1 ? p.name : p.name2)}" placeholder="${who === 1 ? critter(s.activeCreatureId).name : 'Player 2'}" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done"></div></div>
+    <div class="picks"><div class="tabs flush">${(Object.keys(FACE_TABS) as FaceTab[]).map((t) => `<button class="chip" data-act="face-tab" data-v="${t}" ${pressed(t === tab)}>${FACE_TABS[t]}</button>`).join('')}</div>${options}
+    <div class="row">${btn('face-random', 'Surprise me', 'lav')}${btn('go', 'Done', 'go', back)}</div></div></div>`, back);
+}
+
 export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): string {
   const p = s.progression, l = LEAGUES[leagueFor(p.trophies)], next = LEAGUES[leagueFor(p.trophies) + 1] as typeof l | undefined, stars = prestige(p.level);
   return `<div class="menu"><div class="stats">
@@ -28,7 +55,7 @@ export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): st
       <span class="stat"><i class="medal" style="background:${l.id === 'paper' ? '#c9b8a8' : l.color}"></i><b>${l.name}</b>${p.trophies}${next ? ` / ${next.at}` : ''}</span>${ink(p.ink)}</div>
     <div class="hero">${logo}
       <div class="pick"><div class="picker">${btn('critter', '‹', 'round', '-1', 'aria-label="Previous critter"')}<canvas id="hero" width="340" height="340"></canvas>${btn('critter', '›', 'round', '1', 'aria-label="Next critter"')}</div>
-      <p class="name" id="hero-name">${critter(s.activeCreatureId).name}</p></div>
+      <div class="whose"><p class="name" id="hero-name">${critter(s.activeCreatureId).name}</p>${meButton(s, 1)}</div></div>
       <div class="side">${btn('play', 'Play', 'go')}
       <div class="modes">${(Object.keys(MODES) as GameModeId[]).map((m) => { const open = s.unlocks.modes.includes(m); return `<button class="chip" data-act="mode" data-v="${m}" ${pressed(m === mode)} ${open ? '' : 'disabled'}>${MODES[m].name}${open ? '' : `<small>${LEAGUES[LEAGUE_IDS.indexOf(MODES[m].league)].name} League</small>`}</button>`; }).join('')}</div>
       <div class="setup">${mode === 'giant' ? '<button class="chip" disabled>Map<small>Giant</small></button>' : `<button class="chip" data-act="setup-next" data-v="size">Map<small>${cap(s.settings.mapSize)}</small></button>`}
@@ -142,8 +169,8 @@ export function airScreen(): string {
 const playOptions = (s: SaveDataV2, o: AirOptions): string => choice('Match', 'air-mode', [['classic', 'Classic, 3 minutes'], ['blitz', 'Blitz, 1 minute']], o.mode) + choice('Bots', 'difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], s.settings.difficulty)
   + choice('Map', 'map-size', MAP_SIZES.map((v) => [v, cap(v)]), s.settings.mapSize) + choice('Players, counting both of you', 'players', PLAYER_COUNTS.map((n) => [String(n), n ? String(n) : 'Auto']), String(s.settings.players));
 export function duoScreen(s: SaveDataV2, o: AirOptions): string {
-  return sheet('Two players, one screen', `<div class="row"><div class="card" style="--c:${critter(s.activeCreatureId).color}"><canvas data-critter="${s.activeCreatureId}" data-own="1" width="172" height="172"></canvas><b>Player 1</b><small>W A S D, or the ${innerHeight > innerWidth ? 'bottom' : 'left'} half</small></div>
-    <button class="card" style="--c:${critter(o.p2).color}" data-act="p2"><canvas data-critter="${o.p2}" data-own="1" width="172" height="172"></canvas><b>Player 2</b><small>Arrow keys, or the ${innerHeight > innerWidth ? 'top' : 'right'} half. Tap to change</small></button></div>
+  return sheet('Two players, one screen', `<div class="row"><div class="seat"><div class="card" style="--c:${critter(s.activeCreatureId).color}"><canvas data-critter="${s.activeCreatureId}" data-own="1" width="172" height="172"></canvas><b>Player 1</b><small>W A S D, or the ${innerHeight > innerWidth ? 'bottom' : 'left'} half</small></div>${meButton(s, 1, 'Player 1')}</div>
+    <div class="seat"><button class="card" style="--c:${critter(o.p2).color}" data-act="p2"><canvas data-critter="${o.p2}" data-own="1" width="172" height="172"></canvas><b>Player 2</b><small>Arrow keys, or the ${innerHeight > innerWidth ? 'top' : 'right'} half. Tap to change</small></button>${meButton(s, 2, 'Player 2')}</div></div>
     ${playOptions(s, o)}${toggle('Face to face', 'Turns player 2’s score around for a tablet flat on a table', 'flip', o.flip)}${toggle('Split screen when apart', 'Gives each player a view when you wander far from each other', 'split', o.split)}
     <div class="row">${btn('duo-start', 'Start', 'go')}</div><p class="mid">Wins so far: player 1 has won ${s.multiplayer.local2pWins} of ${s.multiplayer.local2pMatches}.</p>`, 'air');
 }
@@ -170,11 +197,15 @@ export function scanScreen(title: string, text: string, back: string): string {
     <div><b>No camera?</b> Paste the code instead.</div><textarea id="code" rows="2" spellcheck="false" placeholder="Paste it here" aria-label="Code"></textarea><div class="row">${btn('scan-paste', 'Use this code', 'mint')}</div>`, back);
 }
 
-export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keys?: number; keepGoing: number; share: boolean; again: string; }
+/** `mine` means the player holding this device won. On a shared screen, that says nothing. */
+export const versusTitle = (draw: boolean, shared: boolean, mine: boolean, winner: string): string =>
+  draw ? 'It’s a tie!' : mine && !shared ? 'You win!' : `${winner} wins!`;
+export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keys?: number; keepGoing: number; share: boolean; again: string; faces: { face: string; ring: string; name?: string }[]; }
 export function endScreen(e: EndInfo): string {
   const r = e.rewards;
   return `<div class="dim"><section class="sheet" style="max-width:480px" role="dialog" aria-label="${esc(e.title)}"><div class="body" style="padding-top:24px">
-    <h2 class="mid" style="font-size:30px;font-weight:900;line-height:1.1">${esc(e.title)}</h2><p class="big">${e.pct.toFixed(1)}%</p><p class="mid">${esc(e.sub)}</p>
+    <div class="row winners">${e.faces.map((f) => `<div class="mid">${facePic(f.face, 210, `class="won" data-ring="${f.ring}" aria-hidden="true"`)}${f.name ? `<b>${esc(f.name)}</b>` : ''}</div>`).join('')}</div>
+    <h2 class="mid result">${esc(e.title)}</h2><p class="big">${e.pct.toFixed(1)}%</p><p class="mid">${esc(e.sub)}</p>
     ${r ? `<div class="gains"><span class="stat"><i class="gem"></i><b>+${r.ink}</b> Ink</span><span class="stat"><b>+${r.xp}</b> XP</span>${r.trophies ? `<span class="stat"><i class="medal" style="background:#f2b53c"></i><b>${r.trophies > 0 ? '+' : ''}${r.trophies}</b></span>` : ''}${e.keys ? `<span class="stat"><canvas data-prize="key" width="44" height="44"></canvas><b>+${keyCount(e.keys)}</b></span>` : ''}</div>
     <div class="pay">${r.lines.map(([l, n]) => `<span>${l} +${n}</span>`).join('')}</div>` : ''}
     <div class="row">${btn('again', e.again, 'go', '', 'id="primary"')}</div>
@@ -200,8 +231,12 @@ export function paintPrizes(root: HTMLElement): void {
   });
 }
 
-/** Paints every critter thumbnail on screen. Locked ones become silhouettes. */
+/** Paints every face and critter thumbnail on screen. Locked ones become silhouettes. */
 export function paintThumbs(root: HTMLElement, t: number, skin?: string): void {
+  root.querySelectorAll<HTMLCanvasElement>('canvas[data-face]').forEach((el) => {
+    const c = el.getContext('2d')!;
+    c.clearRect(0, 0, el.width, el.height); c.drawImage(faceSprite(cleanFace(el.dataset.face), el.dataset.ring, el.width), 0, 0, el.width, el.height);
+  });
   root.querySelectorAll<HTMLCanvasElement>('canvas[data-critter]').forEach((el) => {
     const c = el.getContext('2d')!, id = el.dataset.critter!;
     c.clearRect(0, 0, el.width, el.height);

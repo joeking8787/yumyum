@@ -1,3 +1,4 @@
+import { faceFor } from '../meta/faces';
 import { CONFIG } from './config';
 import { stepBoost } from './boost';
 import { cutsSelf, cutsTrail, headOn } from './collision';
@@ -51,7 +52,7 @@ export function resize(bots: BotPreset[], n: number): BotPreset[] {
   return bots.length === n ? bots : Array.from({ length: n }, (_, i) => bots[Math.floor(i * bots.length / n)]);
 }
 
-export interface HumanSpec { name: string; creatureId: string; color: string; pattern: PatternId; }
+export interface HumanSpec { name: string; face?: string; creatureId: string; color: string; pattern: PatternId; }
 export interface EngineOptions {
   mode: GameModeId; seed: number; humans: HumanSpec[]; bots: BotPreset[];
   /** Humans come back after a rest instead of ending the match. */
@@ -118,7 +119,7 @@ export class Engine {
       const base = colors[Math.max(0, b) % colors.length];
       this.state.entities.push({
         id: i + 1, isPlayer: !!human, playerSlot: human ? (i === 0 ? 1 : 2) : undefined,
-        name: human?.name ?? name, creatureId: human?.creatureId ?? critter.id,
+        name: human?.name ?? name, face: human?.face || faceFor(human?.name ?? name), creatureId: human?.creatureId ?? critter.id,
         color: human?.color ?? (b >= colors.length ? shade(base, -0.13) : base), pattern: human?.pattern ?? critter.pattern,
         x: 0, y: 0, angle: 0, turnRate: 0, alive: false, trail: [], cellCount: 0, kills: 0,
         shieldTimer: 0, blinkTimer: 3, squashPhase: 0, boost: 0, edgeSec: 0, offSec: 0,
