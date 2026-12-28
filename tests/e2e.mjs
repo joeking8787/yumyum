@@ -148,7 +148,7 @@ tests.setup = async () => {
 };
 /** Keys can be spent in the cabinet, and turn up during a solo match. */
 tests.keys = async () => {
-  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, progression: { keys: 4 }, unlocks: { modes: ['blitz'] } }));
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, gamesPlayed: 5, progression: { keys: 4 }, unlocks: { modes: ['blitz'] }, settings: { mapSize: 'large', players: 4 } }));
   await p.click('text=Stickers'); await p.click('[data-act=tab][data-v=keys]'); assert.match(await p.textContent('.body'), /You have 4 keys/);
   const row = (id) => p.locator(`[data-reward=${id}]`); assert.match(await row('phoenix').textContent(), /10 more to go/);
   for (const w of [320, 390]) { await p.setViewportSize({ width: w, height: 844 }); const b = await p.locator('[data-act=tab][data-v=keys]').boundingBox(); assert.ok(b.x + b.width <= w - 8, `Keys tab hidden at ${w}`); } assert.ok(await row('phoenix').locator('button').isDisabled()); await shot(p, 'keys');
@@ -156,11 +156,20 @@ tests.keys = async () => {
   await p.click('[data-act=tab][data-v=style]'); await p.click('[data-v="trail:comet"]'); assert.equal(await p.getAttribute('[data-v="trail:comet"]', 'aria-pressed'), 'true');
   const save = await p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2'))); assert.equal(save.progression.keys, 1); assert.equal(save.selected.trail, 'comet');
   await p.click('.sheet header button'); await p.click('[data-v=blitz]');
+  // Circling blind sometimes ends in a boop, so carry on with "Keep going", as a player would.
+  const circle = () => p.evaluate(() => {
+    const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'], send = (type, n) => document.body.dispatchEvent(new KeyboardEvent(type, { code: keys[n % 4], bubbles: true }));
+    let n = 0, last = performance.now(), spent = 0;
+    send('keydown', 0);
+    const turn = (now) => { spent += Math.min(50, now - last); last = now; if (spent > 340) { spent = 0; send('keyup', n); send('keydown', ++n); } if (document.querySelector('#primary')) send('keyup', n); else requestAnimationFrame(turn); };
+    requestAnimationFrame(turn);
+  });
+  await p.click('text=Play');
   for (let go = 0; ; go++) {
-    if (go) await p.waitForSelector('#primary', { timeout: 60000 }); await p.click(go ? 'text=Play again' : 'text=Play'); let seen = false;
-    // Small circles stay on home turf, where nobody can boop you.
-    for (let i = 0; i < 90 && !seen; i++) { const key = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][i % 4]; await p.keyboard.down(key); await p.waitForTimeout(130); await p.keyboard.up(key); seen = await p.locator('text=A key has appeared').count() > 0; if (await p.locator('#primary').count()) break; }
-    if (seen) break; assert.ok(go < 2, 'no key message in three matches');
+    await circle();
+    if (await Promise.race([p.waitForSelector('text=A key has appeared', { timeout: 60000 }).then(() => true), p.waitForSelector('#primary', { timeout: 60000 }).then(() => false)])) break;
+    assert.ok(go < 8, 'no key message in three matches with two comebacks each');
+    await p.click(await p.locator('[data-act=revive]').count() ? '[data-act=revive]' : 'text=Play again');
   }
   await p.waitForTimeout(300); await shot(p, 'key-match');
 };
