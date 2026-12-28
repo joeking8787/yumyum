@@ -159,16 +159,19 @@ tests.outfits = async () => {
 /** A name and face made on the menu survive a reload and show up in a match. */
 tests.faces = async () => {
   const p = await open([390, 844]), nasty = '<i>Pwasd</i>';
-  assert.match((await saved(p)).profile.face, /^\d{7}$/, 'everyone starts with a face');
+  assert.match((await saved(p)).profile.face, /^[012]..0.$/, 'everyone starts with a character they own');
   await p.waitForSelector('text=Add your name'); await p.setViewportSize({ width: 360, height: 640 }); await shot(p, 'menu-face-small'); await p.setViewportSize({ width: 390, height: 844 }); await shot(p, 'menu-face'); await p.click('[data-act=edit-face]');
   await p.click('#name'); await p.keyboard.type('  ' + nasty + 'zzzz'); assert.equal((await saved(p)).profile.name, nasty);
   await p.keyboard.press('Tab'); assert.equal(await p.inputValue('#name'), nasty);
   const before = await p.evaluate(() => document.querySelector('#face').toDataURL());
-  for (const t of ['shape', 'eyes', 'mouth', 'hair', 'colours']) { await p.click(`[data-act=face-tab][data-v=${t}]`); await shot(p, `face-${t}`); }
-  assert.ok(await p.evaluate(() => { const t = document.querySelector('.tabs.flush'); return t.scrollWidth <= t.clientWidth; }), 'every tab fits on a phone');
-  await p.click('[data-v="skin:5"]'); await p.click('[data-v="background:2"]'); await p.click('[data-act=face-tab][data-v=hair]'); await p.click('[data-v="hair:2"]');
+  for (const t of ['character', 'item', 'eyes', 'mouth', 'background']) { await p.click(`[data-act=face-tab][data-v=${t}]`); await shot(p, `face-${t}`); }
+  for (const width of [320, 390]) { await p.setViewportSize({ width, height: 844 }); assert.ok(await p.evaluate(() => { const t = document.querySelector('.tabs.flush'); return t.scrollWidth <= t.clientWidth; }), `every tab fits at ${width}`); }
+  await p.click('[data-v="background:2"]'); await p.click('[data-act=face-tab][data-v=eyes]'); await p.click('[data-v="eyes:3"]');
+  await p.click('[data-act=face-tab][data-v=character]'); await p.click('[data-v="character:1"]');
+  assert.ok(await p.isDisabled('[data-v="character:3"]')); assert.match(await p.textContent('[data-v="character:3"]'), /Bear.*Level 2/);
+  await p.click('[data-act=face-tab][data-v=item]'); assert.ok(await p.isDisabled('[data-v="item:1"]')); assert.match(await p.textContent('[data-v="item:1"]'), /Carrot clip.*0 of 2/);
   assert.equal(await p.inputValue('#name'), nasty); assert.notEqual(await p.evaluate(() => document.querySelector('#face').toDataURL()), before);
-  assert.match((await saved(p)).profile.face, /^.5..2.2$/); await shot(p, 'face-mint');
+  assert.match((await saved(p)).profile.face, /^13.02$/); await shot(p, 'face-mine');
   await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'face-wide'); await p.click('text=Done'); await p.waitForTimeout(150); await shot(p, 'menu-face-wide');
   await p.setViewportSize({ width: 390, height: 844 }); await p.reload(); await p.waitForSelector('text=Play');
   assert.equal(await p.textContent('#me-name'), nasty); await p.click('text=Play'); await p.waitForTimeout(1200);
@@ -176,6 +179,15 @@ tests.faces = async () => {
   await crash(p); await p.waitForSelector('.sheet canvas[data-face]'); await shot(p, 'end-face'); await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'end-face-wide'); await p.setViewportSize({ width: 390, height: 844 });
   await p.click('text=Share as a ghost'); const code = await p.inputValue('#code'); await p.click('.sheet >> text=Back'); await p.fill('#code', code); await p.click('text=Race this code');
   await p.waitForFunction((n) => document.querySelector('#h-race')?.textContent.startsWith(n), nasty); await shot(p, 'race-face');
+};
+/** Playing as a character earns its items, and levels open more characters. */
+tests.collect = async () => {
+  const p = await open([390, 844], {}, JSON.stringify({ version: 2, plays: { cat: 1 }, profile: { name: 'Joe', face: '03000', face2: 'b1240' }, progression: { level: 6 } }));
+  assert.equal((await saved(p)).profile.face2, '01200', 'a locked picture is swapped for an owned one');
+  await p.click('text=Play'); await crash(p); await p.click('text=Play again'); await p.waitForSelector('text=New item for Cat: Ribbon');
+  assert.equal((await saved(p)).plays.cat, 2); await p.click('#pause'); await p.click('[data-act=quit]'); assert.equal((await saved(p)).plays.cat, 2, 'quitting early does not count'); await p.waitForSelector('[data-act=edit-face]'); await p.click('[data-act=edit-face]');
+  await shot(p, 'collect-characters'); await p.click('[data-v="character:5"]'); await p.click('[data-v="character:0"]'); await p.click('[data-act=face-tab][data-v=item]'); await p.click('[data-v="item:1"]');
+  assert.equal((await saved(p)).profile.face, '03010'); await shot(p, 'collect-items'); await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'collect-wide');
 };
 /** Two players on one screen each have a name, and the result uses it. */
 tests.duo = async () => {

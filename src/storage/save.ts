@@ -18,8 +18,9 @@ export function defaultSave(): SaveDataV2 {
     progression: { ink: 0, keys: 0, xp: 0, level: 1, trophies: 0, league: 'paper', totalCrownSec: 0, wins100: 0, zeroDeathWins: 0, matchWins: 0 },
     streak: { localDate: '', lastSeenEpochMs: 0, currentDays: 0, bestDays: 0, firstMatchBonusClaimed: false, quests: [] },
     unlocks: { unlockedCreatures: ['bunny', 'cat'], skins: [], patterns: [], trails: [], victoryFx: [], outfits: [], themes: ['meadow'], modes: ['classic'], achievements: [] },
-    // Every feat must be listed, because loading drops keys that aren't here.
+    // Every feat and character must be listed, because loading drops keys that aren't here.
     feats: { pct: 0, boops: 0, crownBoops: 0, fullBoostSec: 0, loop: 0 },
+    plays: { cat: 0, bunny: 0, mochi: 0, bear: 0, toast: 0, frog: 0, puppy: 0, onigiri: 0, pig: 0, pancake: 0, penguin: 0, panda: 0 },
     profile: { name: '', face: '', name2: '', face2: '' },
     multiplayer: { local2pWins: 0, local2pMatches: 0, ghostsBeaten: 0, savedGhosts: [] },
     settings: { soundOn: true, ambientOn: false, patternMode: false, controlMode: 'joystick', difficulty: 'easy', mapSize: 'medium', players: 0 },

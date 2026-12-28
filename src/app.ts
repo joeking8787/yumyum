@@ -9,7 +9,7 @@ import { GhostPlayer, Recorder, decodeChallenge, encodeChallenge, isOldChallenge
 import { Controls } from './input/controls';
 import { REWARDS, buyReward } from './meta/cabinet';
 import { applyMatch, leagueFor, type MatchResult, type Rewards } from './meta/progression';
-import { LABEL_MAX, apart, cleanFace, cleanName, ensureFaces, faceFor, randomFace, withPart, type FacePart } from './meta/faces';
+import { LABEL_MAX, allowed, apart, cleanFace, cleanName, ensureFaces, faceFor, randomFace, withPart, type FacePart } from './meta/faces';
 import { rollover } from './meta/quests';
 import { buy, checkUnlocks } from './meta/unlocks';
 import { drawQr, encodeQr } from './net/qr';
@@ -68,7 +68,7 @@ export class App {
   private scanner: Scanner | null = null;
   private onCode: ((text: string) => boolean) | null = null;
   private friend = { creatureId: 'cat', name: '', face: '' };
-  private editing: { who: 1 | 2; tab: S.FaceTab; back: string } = { who: 1, tab: 'shape', back: 'menu' };
+  private editing: { who: 1 | 2; tab: S.FaceTab; back: string } = { who: 1, tab: 'character', back: 'menu' };
 
   constructor() {
     const l = loadSave(this.store);
@@ -171,11 +171,11 @@ export class App {
         $('hero-name').textContent = critter(save.activeCreatureId).name; this.persist();
         break;
       }
-      case 'edit-face': this.editing = { who: v === '2' ? 2 : 1, tab: 'shape', back: this.screen }; this.go('face'); break;
+      case 'edit-face': this.editing = { who: v === '2' ? 2 : 1, tab: 'character', back: this.screen }; this.go('face'); break;
       case 'face-tab': this.editing.tab = v as S.FaceTab; this.refresh(); break;
       case 'face': case 'face-random': {
         const key = this.editing.who === 2 ? 'face2' : 'face', [part, i] = v.split(':');
-        set(() => { save.profile[key] = a === 'face' ? withPart(save.profile[key], part as FacePart, Number(i)) : randomFace(); });
+        set(() => { save.profile[key] = a === 'face' ? allowed(save, withPart(save.profile[key], part as FacePart, Number(i))) : randomFace(save); });
         break;
       }
       case 'tab': this.tab = v as S.BookTab; this.go('book'); break;
@@ -700,7 +700,7 @@ export class App {
     const { s } = this;
     if (this.screen === 'pause' && s.kind === 'solo') {
       s.bestPct = Math.max(s.bestPct, s.eng.pct(1)); s.hadCrown ||= s.eng.state.crownId === 1; s.deaths++;
-      this.pending = this.result('solo', false, false);
+      this.pending = { ...this.result('solo', false, false), quit: true };
     }
     this.commit();
     this.leave();

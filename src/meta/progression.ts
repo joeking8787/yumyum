@@ -2,6 +2,8 @@ import { CONFIG } from '../game/config';
 import { LEAGUE_IDS } from '../game/engine';
 import type { GameModeId, LeagueId, MapSize, SaveDataV2 } from '../game/types';
 import { bankKeys } from './cabinet';
+import { collection } from './characters';
+import { recordPlay } from './faces';
 import { recordFeats } from './outfits';
 import { creditDay, questInfo, rollover, updateQuest } from './quests';
 import { checkUnlocks } from './unlocks';
@@ -35,6 +37,7 @@ export interface MatchResult {
   fullBoostSec: number;
   keys: number;            // won during the match
   ghostBeaten?: boolean;
+  quit?: boolean;          // left before the end, so it doesn't count towards items
 }
 export interface Rewards { ink: number; xp: number; trophies: number; levels: number; lines: [label: string, ink: number][]; news: string[]; }
 
@@ -42,6 +45,7 @@ export interface Rewards { ink: number; xp: number; trophies: number; levels: nu
 export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards {
   const p = s.progression, solo = r.kind === 'solo', lines: [string, number][] = [];
   const pay = r.mode === 'giant' ? 1 : CONFIG.MAP_PAY[r.size];
+  const had = collection(s);
   rollover(s, now);
   const add = (label: string, ink: number): void => { if (ink) lines.push([label, ink]); };
 
@@ -82,6 +86,7 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
   if (!solo) ink = Math.min(ink, CONFIG.INK_MULTIPLAYER_MATCH_CAP);
   p.ink += ink;
   s.gamesPlayed++;
+  if (!r.quit) recordPlay(s, r.kind === '2p');
   const xp = Math.round(r.score / 10), from = p.level;
   p.xp += xp;
   while (p.xp >= xpToNext(p.level)) { p.xp -= xpToNext(p.level); p.level++; }
@@ -92,5 +97,6 @@ export function applyMatch(s: SaveDataV2, r: MatchResult, now: number): Rewards 
     blitzWin: solo && r.mode === 'blitz' && r.won, giantWin: solo && r.mode === 'giant' && r.won,
     pacifistClear: solo && r.clear100 && r.kills === 0,
   }));
+  news.push(...collection(s).filter((n) => !had.includes(n)));
   return { ink, xp, trophies, levels: p.level - from, lines, news };
 }

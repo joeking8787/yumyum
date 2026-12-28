@@ -9,8 +9,9 @@ import { OUTFITS, type Outfit, type OutfitId } from '../meta/outfits';
 import { REWARDS, ownsReward, type Reward } from '../meta/cabinet';
 import { PALETTE, ROSTER, critter, drawCritter, shade, type Critter } from './creatures';
 import { drawKey, shapePath, strokeRibbon } from './renderer';
-import { FACE_PARTS, cleanFace, withPart, type FacePart } from '../meta/faces';
-import { BACKDROPS, HAIRS, OPTION_NAMES, SKINS, faceSprite } from './faces';
+import { CHARACTERS, ITEM_MATCHES, ownsCharacter, ownsItem } from '../meta/characters';
+import { FACE_PARTS, cleanFace, faceParts, withPart, type FacePart } from '../meta/faces';
+import { BACKDROPS, OPTION_NAMES, faceSprite } from './faces';
 import { esc, keyCount } from './hud';
 
 /* Pure HTML builders. Clicks are handled in app.ts through data-act and data-v. */
@@ -27,20 +28,23 @@ const facePic = (face: string, size: number, extra = ''): string => `<canvas dat
 /** Shows a player's face and name. Tapping it opens the face maker. */
 function meButton(s: SaveDataV2, who: 1 | 2, blank = 'Add your name'): string {
   const p = s.profile, name = who === 1 ? p.name : p.name2;
-  return `<button class="who" data-act="edit-face" data-v="${who}" aria-label="${esc(name || blank)}. Change name and face">${facePic(who === 1 ? p.face : p.face2, 96, 'aria-hidden="true"')}<b${who === 1 ? ' id="me-name"' : ''}>${esc(name || blank)}</b></button>`;
+  return `<button class="who" data-act="edit-face" data-v="${who}" aria-label="${esc(name || blank)}. Change name and picture">${facePic(who === 1 ? p.face : p.face2, 96, 'aria-hidden="true"')}<b${who === 1 ? ' id="me-name"' : ''}>${esc(name || blank)}</b></button>`;
 }
 
-export type FaceTab = 'shape' | 'eyes' | 'mouth' | 'hair' | 'colours';
+export type FaceTab = FacePart;
+const FACE_TABS: Record<FaceTab, string> = { character: 'Who', item: 'Items', eyes: 'Eyes', mouth: 'Mouth', background: 'Colour' };
 export function faceScreen(s: SaveDataV2, tab: FaceTab, who: 1 | 2, back: string): string {
-  const p = s.profile, face = who === 1 ? p.face : p.face2, names: Record<FaceTab, string> = { shape: 'Face', eyes: 'Eyes', mouth: 'Mouth', hair: 'Hair', colours: 'Colours' };
-  const on = (part: FacePart, i: number): string => pressed(Number(face[FACE_PARTS.indexOf(part)]) === i);
-  const dots = (label: string, part: FacePart, list: readonly (readonly [string, string])[]): string => `<div><b>${label}</b><div class="opts">${list.map(([name, colour], i) =>
-    `<button class="dot" style="--c:${colour}" aria-label="${label}: ${name}" data-act="face" data-v="${part}:${i}" ${on(part, i)}></button>`).join('')}</div></div>`;
-  const options = tab === 'colours' ? dots('Skin', 'skin', SKINS) + dots('Hair', 'hairColour', HAIRS) + dots('Background', 'background', BACKDROPS)
-    : `<div class="faces">${OPTION_NAMES[tab].map((name, i) => `<button class="card" aria-label="${name}" data-act="face" data-v="${tab}:${i}" ${on(tab, i)}>${facePic(withPart(face, tab, i), 172)}</button>`).join('')}</div>`;
-  return sheet(who === 1 ? 'Your name and face' : 'Player 2’s name and face', `<div class="try"><div class="mug">${facePic(face, 330, 'id="face" role="img" aria-label="Your face"')}
+  const p = s.profile, face = who === 1 ? p.face : p.face2, parts = faceParts(face), me = CHARACTERS[parts[0]], n = s.plays[me.id];
+  const on = (i: number): string => pressed(parts[FACE_PARTS.indexOf(tab)] === i);
+  /** A choice with a name under it. `need` says how to unlock it, or is blank once it is owned. */
+  const named = (name: string, i: number, need: string): string => `<button class="card" data-act="face" data-v="${tab}:${i}" ${on(i)} ${need ? 'disabled' : ''}>${facePic(withPart(face, tab, i), 172, 'aria-hidden="true"')}<b>${name}</b>${need ? `<small>${need}</small>` : ''}</button>`;
+  const options = tab === 'character' ? `<div class="faces named">${CHARACTERS.map((c, i) => named(c.name, i, ownsCharacter(s, i) ? '' : `Level ${c.level}`)).join('')}</div>`
+    : tab === 'item' ? `<p class="note">Finish matches with ${me.name} as your picture to unlock these.</p><div class="faces named">${['None', ...me.items].map((name, i) => named(name, i, ownsItem(s, parts[0], i) ? '' : `${Math.min(n, ITEM_MATCHES[i - 1])} of ${ITEM_MATCHES[i - 1]}`)).join('')}</div>`
+    : tab === 'background' ? `<div class="opts">${BACKDROPS.map(([name, colour], i) => `<button class="dot" style="--c:${colour}" aria-label="Background: ${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}></button>`).join('')}</div>`
+    : `<div class="faces">${OPTION_NAMES[tab].map((name, i) => `<button class="card" aria-label="${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}>${facePic(withPart(face, tab, i), 172)}</button>`).join('')}</div>`;
+  return sheet(who === 1 ? 'Your picture' : 'Player 2’s picture', `<div class="try"><div class="mug">${facePic(face, 330, `id="face" role="img" aria-label="${me.name}"`)}
       <div><label for="name"><b>Name</b></label><input type="text" id="name" data-who="${who}" value="${esc(who === 1 ? p.name : p.name2)}" placeholder="${who === 1 ? critter(s.activeCreatureId).name : 'Player 2'}" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done"></div></div>
-    <div class="picks"><div class="tabs flush">${(Object.keys(names) as FaceTab[]).map((t) => `<button class="chip" data-act="face-tab" data-v="${t}" ${pressed(t === tab)}>${names[t]}</button>`).join('')}</div>${options}
+    <div class="picks"><div class="tabs flush">${(Object.keys(FACE_TABS) as FaceTab[]).map((t) => `<button class="chip" data-act="face-tab" data-v="${t}" ${pressed(t === tab)}>${FACE_TABS[t]}</button>`).join('')}</div>${options}
     <div class="row">${btn('face-random', 'Surprise me', 'lav')}${btn('go', 'Done', 'go', back)}</div></div></div>`, back);
 }
 

@@ -104,8 +104,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .mug { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 16px; padding-bottom: 10px; background: var(--paper); border-bottom: 2px solid var(--line); }
 .mug canvas { width: 110px; height: 110px; flex: none; } .mug div { flex: 1; min-width: 0; }
 .tabs.flush { padding: 2px 2px 6px; gap: 6px; } .tabs.flush .chip { flex: 1 0 auto; padding: 8px 6px; }
+@media (max-width: 360px) { .tabs.flush { gap: 4px; } .tabs.flush .chip { padding: 8px 3px; font-size: 13px; } }
 .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; } .faces .card { padding: 4px; background: none; } .faces .card[aria-pressed=true] { background: var(--butter); }
 .faces canvas { width: 100%; height: auto; max-width: 86px; }
+.faces.named { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); } .faces .card b { font-size: 14px; line-height: 1.15; } .faces .card small { display: block; color: var(--soft); font-size: 13px; }
+.faces .card:disabled { opacity: 1; } .faces .card:disabled canvas { opacity: .45; }
 .seat { display: grid; justify-items: center; align-content: start; flex: 1 1 200px; max-width: 280px; } .seat .card { width: 100%; }
 .result { font-size: 30px; font-weight: 900; line-height: 1.1; overflow-wrap: anywhere; }
 .won { width: 70px; height: 70px; display: block; margin: 0 auto 2px; }
