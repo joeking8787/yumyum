@@ -1,4 +1,5 @@
 import type { SaveDataV2 } from '../game/types';
+import { cleanFace, cleanName, LABEL_MAX } from '../meta/faces';
 import { critter } from '../render/creatures';
 
 export const SAVE_KEY = 'yumyum_save_v2';
@@ -18,6 +19,7 @@ export function defaultSave(): SaveDataV2 {
     unlocks: { unlockedCreatures: ['bunny', 'cat'], skins: [], patterns: [], trails: [], victoryFx: [], outfits: [], themes: ['meadow'], modes: ['classic'], achievements: [] },
     // Every feat must be listed, because loading drops keys that aren't here.
     feats: { pct: 0, boops: 0, crownBoops: 0, fullBoostSec: 0, loop: 0 },
+    profile: { name: '', face: '', name2: '', face2: '' },
     multiplayer: { local2pWins: 0, local2pMatches: 0, ghostsBeaten: 0, savedGhosts: [] },
     settings: { soundOn: true, ambientOn: false, patternMode: false, controlMode: 'joystick', difficulty: 'easy' },
   };
@@ -45,6 +47,8 @@ export function migrateSave(raw: unknown): SaveDataV2 {
   if (!isDict(raw) || (raw.version !== 1 && raw.version !== 2)) throw new Error('Not a YumYum save');
   const s = merge(defaultSave(), raw);
   s.version = 2;
+  const p = s.profile;
+  p.name = cleanName(p.name); p.name2 = cleanName(p.name2); p.face = cleanFace(p.face); p.face2 = cleanFace(p.face2);
   const best = raw.bestTimeTo100Sec;
   s.bestTimeTo100Sec = typeof best === 'number' && best > 0 && Number.isFinite(best) ? best : null;
   if (isDict(raw.streak) && Array.isArray(raw.streak.quests)) {
@@ -53,7 +57,7 @@ export function migrateSave(raw: unknown): SaveDataV2 {
   }
   if (isDict(raw.multiplayer) && Array.isArray(raw.multiplayer.savedGhosts)) {
     s.multiplayer.savedGhosts = raw.multiplayer.savedGhosts.filter(isDict).filter((g) => typeof g.bytes === 'string').slice(0, 8)
-      .map((g) => ({ id: String(g.id), name: String(g.name).slice(0, 16), pct: Number(g.pct) || 0, bytes: String(g.bytes) }));
+      .map((g) => ({ id: String(g.id), name: cleanName(g.name, LABEL_MAX), pct: Number(g.pct) || 0, bytes: String(g.bytes) }));
   }
   s.progression.level = Math.max(1, Math.floor(s.progression.level));
   if (!['joystick', 'drag'].includes(s.settings.controlMode)) s.settings.controlMode = 'joystick';

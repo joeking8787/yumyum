@@ -16,6 +16,7 @@ export interface Entity extends Boost {
   isPlayer: boolean;
   playerSlot?: 1 | 2;    // for Same-Device 2P
   name: string;
+  face: string;          // see meta/faces.ts
   creatureId: string;
   color: string;
   pattern: PatternId;
@@ -104,6 +105,8 @@ export interface SaveDataV2 {
   streak: DailyStreak;
   unlocks: UnlockLedger;
   feats: Record<FeatId, number>;
+  /** Blank names fall back to the critter's. The second pair is player 2 on this screen. */
+  profile: { name: string; face: string; name2: string; face2: string; };
   multiplayer: {
     local2pWins: number;
     local2pMatches: number;
