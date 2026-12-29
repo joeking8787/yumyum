@@ -160,7 +160,11 @@ tests.outfits = async () => {
 tests.faces = async () => {
   const p = await open([390, 844]), nasty = '<i>Pwasd</i>';
   assert.match((await saved(p)).profile.face, /^[012]..0.$/, 'everyone starts with a character they own');
-  await p.waitForSelector('text=Add your name'); await p.setViewportSize({ width: 360, height: 640 }); await shot(p, 'menu-face-small'); await p.setViewportSize({ width: 390, height: 844 }); await shot(p, 'menu-face'); await p.click('[data-act=edit-face]');
+  await p.waitForSelector('text=Add your name');
+  // The Avatar button in the menu's bottom row opens the same sheet, and every label fits on narrow phones.
+  for (const width of [360, 390]) { await p.setViewportSize({ width, height: 700 }); assert.ok(await p.evaluate(() => [...document.querySelectorAll('.nav .btn')].every((b) => b.scrollWidth <= b.clientWidth)), `menu buttons fit at ${width}`); }
+  await p.click('.nav [data-act=edit-face]'); await p.waitForSelector('text=Your avatar'); await p.click('text=Done'); await p.waitForSelector('.nav');
+  await p.setViewportSize({ width: 360, height: 640 }); await shot(p, 'menu-face-small'); await p.setViewportSize({ width: 390, height: 844 }); await shot(p, 'menu-face'); await p.click('[data-act=edit-face]');
   await p.click('#name'); await p.keyboard.type('  ' + nasty + 'zzzz'); assert.equal((await saved(p)).profile.name, nasty);
   await p.keyboard.press('Tab'); assert.equal(await p.inputValue('#name'), nasty);
   const before = await p.evaluate(() => document.querySelector('#face').toDataURL());

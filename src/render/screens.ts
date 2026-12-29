@@ -28,7 +28,7 @@ const facePic = (face: string, size: number, extra = ''): string => `<canvas dat
 /** Shows a player's face and name. Tapping it opens the face maker. */
 function meButton(s: SaveDataV2, who: 1 | 2, blank = 'Add your name'): string {
   const p = s.profile, name = who === 1 ? p.name : p.name2;
-  return `<button class="who" data-act="edit-face" data-v="${who}" aria-label="${esc(name || blank)}. Change name and picture">${facePic(who === 1 ? p.face : p.face2, 96, 'aria-hidden="true"')}<b${who === 1 ? ' id="me-name"' : ''}>${esc(name || blank)}</b></button>`;
+  return `<button class="who" data-act="edit-face" data-v="${who}" aria-label="${esc(name || blank)}. Change name and avatar">${facePic(who === 1 ? p.face : p.face2, 96, 'aria-hidden="true"')}<b${who === 1 ? ' id="me-name"' : ''}>${esc(name || blank)}</b></button>`;
 }
 
 export type FaceTab = FacePart;
@@ -42,7 +42,7 @@ export function faceScreen(s: SaveDataV2, tab: FaceTab, who: 1 | 2, back: string
     : tab === 'item' ? `<p class="note">Finish matches with ${me.name} as your picture to unlock these.</p><div class="faces named">${['None', ...me.items].map((name, i) => named(name, i, ownsItem(s, parts[0], i) ? '' : `${Math.min(n, ITEM_MATCHES[i - 1])} of ${ITEM_MATCHES[i - 1]}`)).join('')}</div>`
     : tab === 'background' ? `<div class="opts">${BACKDROPS.map(([name, colour], i) => `<button class="dot" style="--c:${colour}" aria-label="Background: ${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}></button>`).join('')}</div>`
     : `<div class="faces">${OPTION_NAMES[tab].map((name, i) => `<button class="card" aria-label="${name}" data-act="face" data-v="${tab}:${i}" ${on(i)}>${facePic(withPart(face, tab, i), 172)}</button>`).join('')}</div>`;
-  return sheet(who === 1 ? 'Your picture' : 'Player 2’s picture', `<div class="try"><div class="mug">${facePic(face, 330, `id="face" role="img" aria-label="${me.name}"`)}
+  return sheet(who === 1 ? 'Your avatar' : 'Player 2’s avatar', `<div class="try"><div class="mug">${facePic(face, 330, `id="face" role="img" aria-label="${me.name}"`)}
       <div><label for="name"><b>Name</b></label><input type="text" id="name" data-who="${who}" value="${esc(who === 1 ? p.name : p.name2)}" placeholder="${who === 1 ? critter(s.activeCreatureId).name : 'Player 2'}" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done"></div></div>
     <div class="picks"><div class="tabs flush">${(Object.keys(FACE_TABS) as FaceTab[]).map((t) => `<button class="chip" data-act="face-tab" data-v="${t}" ${pressed(t === tab)}>${FACE_TABS[t]}</button>`).join('')}</div>${options}
     <div class="row">${btn('face-random', 'Surprise me', 'lav')}${btn('go', 'Done', 'go', back)}</div></div></div>`, back);
@@ -62,7 +62,7 @@ export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): st
         <button class="chip" data-act="setup-next" data-v="players">Players<small>${s.settings.players || `Auto (${botsForSeed(leagueFor(p.trophies), mode, 0, s.settings.mapSize).length + 1})`}</small></button></div>
       <p class="blurb">${MODES[mode].blurb}</p></div></div>
     <div>${update ? `<div class="row update">${btn('update', 'Update ready. Tap to reload', 'butter')}</div>` : ''}
-    <nav class="nav">${btn('go', 'Stickers', 'berry', 'book')}${btn('go', 'Quests', 'mint', 'quests')}${btn('go', 'Airplane', 'sky', 'air')}${btn('go', 'Settings', 'lav', 'settings')}</nav></div></div>`;
+    <nav class="nav">${btn('edit-face', 'Avatar', 'butter', '1')}${btn('go', 'Stickers', 'berry', 'book')}${btn('go', 'Quests', 'mint', 'quests')}${btn('go', 'Airplane', 'sky', 'air')}${btn('go', 'Settings', 'lav', 'settings')}</nav></div></div>`;
 }
 
 const cap = (v: string): string => v[0].toUpperCase() + v.slice(1);

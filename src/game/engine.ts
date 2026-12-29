@@ -65,12 +65,27 @@ export interface EngineOptions {
 }
 export type GameEvent =
   | { t: 'capture'; id: number; gain: number; x: number; y: number }
-  | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean; /** Share of the arena the winner gained. */ land: number }
+  | { t: 'kill'; id: number; by: number; x: number; y: number; pct: number; crown: boolean; /** Share of the arena the winner gained. */ land: number; /** Missing on a guest's phone, which only sees the critter vanish. */ how?: KnockOut;
+      /** Where the ribbon was crossed, for a ribbon knock-out. */ at?: { x: number; y: number } }
   | { t: 'crown'; id: number }
   | { t: 'spawn'; id: number }
   | { t: 'boost'; id: number }
   | { t: 'victory'; id: number }
   | { t: 'timeup' };
+
+/** What knocked a critter out: its ribbon crossed, heads bumped, its last turf taken, the wall, or its own ribbon (bots only). */
+export type KnockOut = 'ribbon' | 'bump' | 'home' | 'wall' | 'self';
+
+/** One line for the end screen on what knocked the player out. `who` is blank when nobody gets the credit. */
+export function knockOutCause(how: KnockOut | undefined, who: string): string {
+  switch (how) {
+    case 'ribbon': return who ? `${who} crossed your ribbon` : 'Someone crossed your ribbon';
+    case 'bump': return who ? `You bumped heads with ${who}` : 'You bumped heads with a critter your size';
+    case 'home': return who ? `${who} took the last of your turf` : 'Your last turf was taken';
+    case 'wall': return 'The wall closed over your turf';
+    default: return '';
+  }
+}
 
 const BOT_NAMES = ['Mochi', 'Pickle', 'Biscuit', 'Noodle', 'Waffles', 'Pudding', 'Sprout', 'Tofu', 'Pesto', 'Peanut', 'Dumpling', 'Nacho',
   'Olive', 'Crumpet', 'Bagel', 'Kiwi', 'Muffin', 'Radish', 'Taco', 'Truffle', 'Pretzel', 'Clementine', 'Ravioli', 'Gumdrop'];
@@ -201,12 +216,12 @@ export class Engine {
   }
 
   /** `by` gets the credit. `landTo` gets the turf, or 0 leaves it free. */
-  private eliminate(e: Entity, by: number, landTo = 0): void {
+  private eliminate(e: Entity, by: number, landTo: number, how: KnockOut, at?: { x: number; y: number }): void {
     if (!e.alive) return;
     const { grid } = this, pct = this.pct(e.id), crown = this.state.crownId === e.id, share = this.opts.landShare ?? CONFIG.LAND_SHARE;
     let land = 0;
     if (landTo && share) { const w = this.entity(landTo); land = grid.transfer(e.id, landTo, share, w.x, w.y) / grid.total * 100; } else grid.clear(e.id);
-    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown, land });
+    this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown, land, how, ...(at && { at }) });
     e.alive = false; e.trail = []; e.boost = e.edgeSec = 0;
     e.cellCount = 0;
     if (by && by !== e.id) this.entity(by).kills++;
@@ -267,7 +282,7 @@ export class Engine {
       e.squashPhase = 1;
       this.events.push({ t: 'capture', id: e.id, gain: gained / grid.total * 100, x: e.x, y: e.y });
       // Someone whose whole home was just swallowed has nowhere to return to.
-      for (const o of es) if (o.alive && o !== e && grid.counts[o.id] === 0) this.eliminate(o, e.id);
+      for (const o of es) if (o.alive && o !== e && grid.counts[o.id] === 0) this.eliminate(o, e.id, 0, 'home');
     }
 
     if (s.mode === 'shrink' && s.elapsedSec > CONFIG.SHRINK_DELAY_SEC) {
@@ -275,7 +290,7 @@ export class Engine {
       if (this.wallRadius - s.arenaRadius >= grid.cell / 2) {
         this.wallRadius = s.arenaRadius;
         grid.setRadius(s.arenaRadius);
-        for (const o of es) if (o.alive && grid.counts[o.id] === 0) this.eliminate(o, 0);
+        for (const o of es) if (o.alive && grid.counts[o.id] === 0) this.eliminate(o, 0, 0, 'wall');
       }
     }
     s.totalPlayableCells = grid.total;
@@ -301,26 +316,27 @@ export class Engine {
     const es = this.state.entities.filter((e) => e.alive);
     const safe = es.map((e) => this.isSafe(e));
     const guarded = es.map((e, i) => e.shieldTimer > 0 && safe[i]);
-    const out = new Map<Entity, number>();     // victim -> who gets the credit
+    const out = new Map<Entity, { by: number; how: KnockOut; at?: { x: number; y: number } }>();     // victim -> who gets the credit, and how
     for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
       const a = es[i], b = es[j];
       if (guarded[i] || guarded[j] || !headOn(a, b)) continue;
       const ca = this.grid.counts[a.id], cb = this.grid.counts[b.id];
-      if (ca <= cb && !safe[i]) out.set(a, ca === cb ? 0 : b.id);
-      if (cb <= ca && !safe[j]) out.set(b, ca === cb ? 0 : a.id);
+      if (ca <= cb && !safe[i]) out.set(a, { by: ca === cb ? 0 : b.id, how: 'bump' });
+      if (cb <= ca && !safe[j]) out.set(b, { by: ca === cb ? 0 : a.id, how: 'bump' });
     }
     for (let i = 0; i < es.length; i++) {
       const owner = es[i];
       if (safe[i] || owner.trail.length < 2) continue;
-      if (cutsSelf(owner) && !out.has(owner)) out.set(owner, owner.id);
+      // Crossing your own ribbon is harmless for people. Bots still play by the old rule.
+      if (!owner.isPlayer && cutsSelf(owner) && !out.has(owner)) out.set(owner, { by: owner.id, how: 'self' });
       for (let j = 0; j < es.length; j++) {
         // A pair close enough to bump heads was settled by the tie-breaker above.
         if (j === i || guarded[j] || out.has(owner) || headOn(owner, es[j])) continue;
-        if (cutsTrail(es[j], owner)) out.set(owner, es[j].id);
+        if (cutsTrail(es[j], owner)) out.set(owner, { by: es[j].id, how: 'ribbon', at: { x: es[j].x, y: es[j].y } });
       }
     }
     // Turf only goes to a winner who is still standing after every knock-out of this tick.
-    for (const [victim, by] of out) this.eliminate(victim, by, by && by !== victim.id && !out.has(this.entity(by)) ? by : 0);
+    for (const [victim, { by, how, at }] of out) this.eliminate(victim, by, by && by !== victim.id && !out.has(this.entity(by)) ? by : 0, how, at);
   }
 
   private updateCrown(): void {

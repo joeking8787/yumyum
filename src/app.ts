@@ -1,6 +1,6 @@
 import { Sfx } from './audio/sfx';
 import { CONFIG } from './game/config';
-import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, type GameEvent, type HumanSpec } from './game/engine';
+import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, knockOutCause, type GameEvent, type HumanSpec } from './game/engine';
 import type { BotPreset } from './game/ai';
 import { KeyHunt } from './game/keys';
 import { quantize } from './game/prng';
@@ -36,6 +36,8 @@ interface Session {
   ghost: GhostPlayer | null; code: GhostChallengeCode | null;
   revived: boolean; deaths: number; bestLoop: number; bestPct: number; hadCrown: boolean; crownBoops: number;
   linger: number;            // seconds of play left after the match is decided, or -1
+  cause: string;             // what knocked the player out, for the end screen
+  snip: { x: number; y: number } | null;   // where their ribbon was crossed, so the camera can show it
   finish: (() => void) | null;
   host: HostLink | null; guest: GuestLink | null; netTimer: number; lost: number;
 }
@@ -286,7 +288,7 @@ export class App {
     }
     return {
       kind, eng, me: 1, mode: eng.opts.mode, seed: eng.opts.seed, players: 0, cams: [new Camera(), new Camera()], rec: null, endTick: 0, keys: null, ghost: null, code: null,
-      revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, crownBoops: 0, linger: -1, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
+      revived: false, deaths: 0, bestLoop: 0, bestPct: 0, hadCrown: false, crownBoops: 0, linger: -1, cause: '', snip: null, finish: null, host: null, guest: null, netTimer: 0, lost: 0, ...extra,
     };
   }
   private attract(): Session {
@@ -490,6 +492,8 @@ export class App {
     if (s.kind !== '2p') {
       const e = s.eng.entity(s.me);
       if (e.alive) a.follow(e, e.angle, s.eng.pct(e.id), full, this.paused ? 0 : dt);
+      // A ribbon crossed off screen: glide over to show who did it.
+      else if (s.snip) a.follow(s.snip, 0, s.eng.pct(e.id), full, this.paused ? 0 : dt);
       return [{ rect: full, cam: a }];
     }
     const [p, q] = s.eng.humans();
@@ -558,7 +562,11 @@ export class App {
         const won = mine(ev.by) && ev.by !== ev.id;      // hitting your own ribbon earns nothing
         if (near) r.pop(won ? (ev.land >= 0.05 ? `Booped! +${ev.land.toFixed(1)}% land` : 'Booped! +250') : 'Poof!', ev.x, ev.y - 26, won ? '#C2417A' : '#5A4660', won ? 28 : 20);
         if (live && (mine(ev.id) || mine(ev.by) || near)) this.sfx.boop(mine(ev.id) ? 'me' : won ? 'win' : 'near');
-        if (mine(ev.id)) { r.bump(); this.knockedOut(ev.id, ev.pct, ev.crown); }
+        if (mine(ev.id)) {
+          if (ev.id === s.me) { s.cause = knockOutCause(ev.how, ev.by > 0 && ev.by !== ev.id ? eng.entity(ev.by).name : ''); s.snip = ev.how === 'ribbon' && ev.at ? ev.at : null; }
+          if (ev.how === 'ribbon' && ev.at) r.pop('Snip!', ev.at.x, ev.at.y - 30, '#C2417A', 30);
+          r.bump(); this.knockedOut(ev.id, ev.pct, ev.crown);
+        }
       } else if (ev.t === 'crown') { if (mine(ev.id)) { this.sfx.crown(); r.pop('Crown!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#B9811B', 26); } }
       else if (ev.t === 'boost') { if (live && mine(ev.id)) { this.sfx.boost(); r.pop('Edge boost!', eng.entity(ev.id).x, eng.entity(ev.id).y - 50, '#C2447C', 24); } }
       else if (ev.t === 'victory') {
@@ -589,7 +597,8 @@ export class App {
     if (s.kind === 'solo' || s.kind === 'ghost') {
       s.deaths++; s.hadCrown ||= crown;
       this.stopRecording();
-      s.linger = 0.9;
+      // A little longer when the camera has to travel to where the ribbon was crossed.
+      s.linger = s.snip ? 1.6 : 0.9;
       s.finish = () => this.endSolo(false, false);
     } else if (!s.guest && s.eng.humans().length > 1 && s.eng.humans().every((h) => !h.alive)) {
       s.linger = 0.9; s.finish = () => this.endVersus('Double boop!');
@@ -630,6 +639,7 @@ export class App {
     const { s } = this, res = this.result(s.kind === 'ghost' ? 'ghost' : 'solo', clear, won);
     let title = clear ? 'You claimed it all!' : won ? 'First place!' : s.eng.state.phase === 'gameover' ? 'Time’s up!' : 'Booped!';
     const parts = [`${res.score.toLocaleString()} points`, `${res.kills} ${res.kills === 1 ? 'boop' : 'boops'}`];
+    if (title === 'Booped!' && s.cause) parts.unshift(s.cause);
     if (s.code) {
       const target = Math.round(s.code.pct * 100) + s.code.kills * CONFIG.KILL_SCORE_BONUS;
       res.ghostBeaten = res.score > target;
@@ -665,7 +675,7 @@ export class App {
     // Already banked, because the page was hidden meanwhile: a fresh match is the fair choice.
     if (!this.pending) { this.startSolo(); return; }
     this.pending = null; s.revived = true;
-    s.linger = -1; s.finish = null;
+    s.linger = -1; s.finish = null; s.cause = ''; s.snip = null;
     s.eng.revive(1);
     this.input.reset(); s.cams[0].snap();
     // Steering still comes through the recorder's clock, but this run can no longer be shared.

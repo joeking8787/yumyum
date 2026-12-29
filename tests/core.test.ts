@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Grid } from '../src/game/grid';
-import { Engine, botsForSeed } from '../src/game/engine';
+import { Engine, botsForSeed, knockOutCause } from '../src/game/engine';
 import { datan2, dsin, dcos, quantize } from '../src/game/prng';
 import { ROSTER } from '../src/render/creatures';
 
@@ -103,15 +103,30 @@ test('heads clamp to the wall and slide', () => {
   for (let i = 0; i < 1200 && p.alive; i++) { const [x, y] = [p.x, p.y]; e.steer(1, 0); e.step(); if (Math.hypot(p.x - x, p.y - y) < 3) slow++; assert.ok(Math.hypot(p.x, p.y) <= 1588.001); }
   assert.ok(slow < 5, 'never stalls: ' + slow);
 });
-test('self hit knocks out, a tight circle does not', () => {
-  const e = solo(), p = e.entity(1);
-  for (let i = 0; i < 40; i++) e.step();
-  for (let i = 0; i < 80; i++) { e.target[1] = p.angle + 1; e.step(); }
-  assert.ok(p.alive);
-  p.x = 500; p.y = 0; e.grid.clear(1);
-  p.trail = path([[p.x + 40, p.y - 60], [p.x + 40, p.y + 60], [p.x - 300, p.y + 300]]).concat(path([[p.x - 300, p.y], [p.x, p.y]]));
-  p.angle = 0; for (let i = 0; i < 20; i++) { e.target[1] = 0; e.step(); }
-  assert.ok(!p.alive);
+test('crossing your own ribbon is harmless for people, a knock-out for bots', () => {
+  const cross = (person) => {
+    const e = solo(), p = e.entity(1);
+    p.isPlayer = person;
+    for (let i = 0; i < 40; i++) e.step();
+    for (let i = 0; i < 80; i++) { e.target[1] = p.angle + 1; e.step(); }
+    assert.ok(p.alive, 'a tight circle is always safe');
+    p.x = 500; p.y = 0; e.grid.clear(1); e.grid.disc(1, -900, 0, 90); e.takeEvents();
+    p.trail = path([[p.x + 40, p.y - 60], [p.x + 40, p.y + 60], [p.x - 300, p.y + 300]]).concat(path([[p.x - 300, p.y], [p.x, p.y]]));
+    p.angle = 0; for (let i = 0; i < 20; i++) { e.target[1] = 0; e.step(); }
+    return [p.alive, e.takeEvents().find((x) => x.t === 'kill')];
+  };
+  const [alive] = cross(true);
+  assert.ok(alive, 'a person rides straight over their own ribbon');
+  const [botAlive, kill] = cross(false);
+  assert.ok(!botAlive); assert.equal(kill.how, 'self');
+});
+test('running straight with no steering never knocks you out', () => {
+  // Out to the wall, along it, off it again and back over the ribbon left at the rim.
+  for (const mode of ['classic', 'blitz', 'giant', 'shrink', 'crown']) for (const size of ['small', 'medium', 'large']) for (let seed = 10; seed < 90; seed += 20) {
+    const e = new Engine({ mode, seed, size, humans: [human], bots: [] }), p = e.entity(1);
+    for (let i = 0; i < 60 * 40 && e.state.phase === 'playing'; i++) e.step();
+    assert.ok(p.alive, `${mode} ${size} ${seed}`);
+  }
 });
 const duel = () => { const e = new Engine({ mode: 'classic', seed: 5, humans: [human, { ...human, name: 'B', color: '#A8E6CF' }], bots: [] });
   for (const h of [1, 2]) { e.grid.clear(h); e.entity(h).shieldTimer = 0; } e.grid.disc(1, -600, 0, 200); e.grid.disc(2, 600, 0, 100);
@@ -119,6 +134,7 @@ const duel = () => { const e = new Engine({ mode: 'classic', seed: 5, humans: [h
 test('head-on: bigger turf survives, exact tie knocks out both', () => {
   let e = duel(); for (let i = 0; i < 10; i++) e.step();
   assert.ok(e.entity(1).alive && !e.entity(2).alive); assert.equal(e.entity(1).kills, 1);
+  assert.equal(e.takeEvents().find((x) => x.t === 'kill').how, 'bump');
   e = duel(); e.grid.clear(1); e.grid.disc(1, -600, 0, 100); if (e.grid.counts[1] !== e.grid.counts[2]) return assert.fail('setup');
   for (let i = 0; i < 10; i++) e.step(); assert.ok(!e.entity(1).alive && !e.entity(2).alive);
 });
@@ -128,7 +144,10 @@ test('cutting a trail wins the nearest half of the turf', () => {
   for (let i = 0; i < 20; i++) e.step();
   assert.ok(a.alive && !b.alive); assert.equal(e.grid.counts[2], 0); assert.equal(e.grid.counts[1], sum);
   assert.equal(e.score(a), Math.round(e.pct(1) * 100) + 250);
-  assert.ok(Math.abs(e.takeEvents().find((x) => x.t === 'kill').land - won) < 1e-9);
+  const kill = e.takeEvents().find((x) => x.t === 'kill');
+  assert.ok(Math.abs(kill.land - won) < 1e-9);
+  // The end screen can say who crossed the ribbon, and the camera can show where.
+  assert.equal(kill.how, 'ribbon'); assert.ok(Math.abs(kill.at.x - a.x) < 30 && Math.abs(kill.at.y) < 30, JSON.stringify(kill.at));
   // The winner came from the left, so the left of that turf is theirs and the right is free.
   assert.equal(e.grid.owner(530, 0), 1); assert.equal(e.grid.owner(670, 0), 0);
 });
@@ -142,7 +161,7 @@ test('booping each other in one tick frees both turfs', () => {
 });
 test('hitting your own ribbon gives nobody land', () => {
   const e = duel(), [a, b] = e.humans(), before = e.grid.counts[2];
-  b.x = 600; b.y = 0; a.x = 0; a.y = 0; a.angle = 0; e.target[1] = 0;
+  b.x = 600; b.y = 0; a.x = 0; a.y = 0; a.angle = 0; e.target[1] = 0; a.isPlayer = false;   // only bots still lose to their own ribbon
   a.trail = path([[-600, 0], [8, -60], [8, 60], [-300, 300], [-300, 0], [0, 0]]);
   e.step();
   assert.ok(!a.alive); assert.equal(e.grid.counts[1], 0); assert.equal(e.grid.counts[2], before);
@@ -197,4 +216,12 @@ for (const mode of ['blitz', 'shrink', 'crown', 'giant']) test(mode + ' runs to 
 test('roster: 18 critters with the spec triangle counts, then the two that cost keys', () => {
   assert.equal(ROSTER.length, 20); assert.deepEqual(ROSTER.slice(18).map((c) => c.id), ['mouse', 'phoenix']);
   assert.deepEqual(ROSTER.slice(0, 18).map((c) => c.tris.length), [8, 9, 10, 7, 10, 8, 8, 7, 11, 9, 8, 9, 10, 12, 11, 12, 12, 12]);
+});
+
+test('the end screen names what knocked you out', () => {
+  assert.equal(knockOutCause('ribbon', 'Pickle'), 'Pickle crossed your ribbon');
+  assert.equal(knockOutCause('bump', ''), 'You bumped heads with a critter your size');
+  assert.equal(knockOutCause('home', 'Tofu'), 'Tofu took the last of your turf');
+  assert.equal(knockOutCause('wall', ''), 'The wall closed over your turf');
+  assert.equal(knockOutCause(undefined, 'Tofu'), '');
 });

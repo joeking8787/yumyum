@@ -21,11 +21,13 @@ To put it on a phone, open the site once, then choose Add to Home Screen. After 
 ## Rules the spec left open
 
 - **Swallowed home:** a critter whose last turf is taken is knocked out, and whoever closed the loop gets the credit. Otherwise nobody could reach 100%.
+- **Own ribbon:** a person can cross their own ribbon without harm, so riding the edge and swinging back over it is safe. Bots still lose to their own ribbon, which keeps their play and old ghost codes the same.
+- **Knock-outs:** the end screen says what happened: who crossed your ribbon, who you bumped heads with, who took your last turf, or the wall. When your ribbon is crossed off screen, the camera glides over to show where.
 - **Winning land:** boop a critter and you keep the half of its turf nearest you. The rest is freed. Nobody gains land from a self-hit, an exact tie, the shrinking wall, or two critters booping each other at once.
 - **Edge boost:** ride the arena's edge and you start to speed up in under half a second, to 40% faster after 1.6. Leave the edge and it fades over two seconds.
 - **Last one standing:** in Shrinking Zone, one critter can own the whole arena before the clock runs out. That counts as a full clear.
 - **Outfits:** headwear earned by a feat in one match from the main menu. It changes nothing but looks, and a friend on another phone sees the critter without it. The crown replaces it while worn.
-- **Names and pictures:** tap your picture on the menu to change either. A blank name uses the critter's, and namesakes in a two-player match get a " 2". Bots keep the same picture every match. Neither changes how a match plays.
+- **Names and pictures:** tap Avatar on the menu, or your picture under the critter, to change either. A blank name uses the critter's, and namesakes in a two-player match get a " 2". Bots keep the same picture every match. Neither changes how a match plays.
 - **Characters:** pictures are animals and food, separate from the critter on the map. Twelve unlock by level, and each has four items earned by finishing 2, 5, 10 and 20 matches with it as your picture. The list, levels and match counts are in `src/meta/characters.ts`; the art is in `src/render/faces.ts`. Ghost codes store a character's position, so add new ones at the end.
 - **Keys:** a gold key appears 20 seconds into a match from the main menu, and again 45 seconds after each one is won, up to three. Blitz has one, at 10 seconds. Close a loop around it, or boop whoever holds that ground. They stay yours after a knock-out. Six rewards in the Sticker Book cost 40 keys in total, and after that each spare key is worth 25 Ink.
 - **Keep going:** a solo match allows two comebacks. Your best percentage counts, but the run no longer counts as zero-death and can't be shared as a ghost.
