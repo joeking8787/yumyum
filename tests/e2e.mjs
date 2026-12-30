@@ -21,23 +21,26 @@ async function open(size, opts = {}, seed) {
 const shot = (p, n) => (shots ? p.screenshot({ path: `${shots}/e-${n}.png` }) : null);
 const saved = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('yumyum_save_v2')));
 /**
- * Steers in tight circles until a sheet opens, going straight for `lead` ms first.
+ * Steers in tight circles until a sheet opens.
  * Counts time as the game does, at most 50 ms a frame, so a busy computer can't stretch the turns.
  */
-const circle = (p, lead = 340) => p.evaluate((lead) => {
+const circle = (p) => p.evaluate(() => {
   const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'], send = (type, n) => document.body.dispatchEvent(new KeyboardEvent(type, { code: keys[n % 4], bubbles: true }));
-  let n = 0, last = performance.now(), spent = 340 - lead;
+  let n = 0, last = performance.now(), spent = 0;
   send('keydown', 0);
   const turn = (now) => { spent += Math.min(50, now - last); last = now; if (spent > 340) { spent = 0; send('keyup', n); send('keydown', ++n); } if (document.querySelector('.sheet')) send('keyup', n); else requestAnimationFrame(turn); };
   requestAnimationFrame(turn);
-}, lead);
-/** Runs out of home in a straight line, then circles into its own ribbon. */
-async function crash(p) { await circle(p, 1500); await p.waitForSelector('.sheet', { timeout: 40000 }); }
+});
+/** A save on the busiest map: 13 critters on the small one, so a bot soon crosses any ribbon left out. */
+const crowded = (save = {}) => JSON.stringify({ version: 2, ...save, settings: { mapSize: 'small', players: 13 } });
+/** Rides straight out and stays out until a bot ends the run. Needs a `crowded` save; people can't knock themselves out. */
+async function crash(p) { await p.waitForSelector('.sheet', { timeout: 40000 }); }
 const tests = {
   async solo() {
-    const p = await open([1100, 720]);
+    const p = await open([1100, 720], {}, crowded());
     await p.click('text=Play'); await crash(p);
     await p.waitForSelector('text=Booped!'); await shot(p, 'end');
+    assert.match(await p.textContent('.sheet'), /crossed your ribbon|You bumped heads with|the last of your turf/, 'the end screen says what happened');
     assert.equal((await saved(p))?.gamesPlayed ?? 0, 0, 'not banked while Keep going is open');
     await p.click('text=Keep going'); await p.waitForTimeout(400); assert.equal(await p.$('.sheet'), null);
     await crash(p); await p.waitForSelector('text=Keep going (1 left)'); assert.equal(await p.$('text=Share as a ghost'), null);
@@ -46,7 +49,7 @@ const tests = {
     await p.click('text=Quests'); await shot(p, 'quests');
   },
   async ghost() {
-    const p = await open([1100, 720]);
+    const p = await open([1100, 720], {}, crowded());
     await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); await p.waitForSelector('#qr'); await shot(p, 'share');
     const code = await p.inputValue('#code'); assert.match(code, /^YUM\.5\./);
     await p.click('text=Keep in my ghosts'); await p.click('.sheet >> text=Back');
@@ -158,7 +161,7 @@ tests.outfits = async () => {
 };
 /** A name and face made on the menu survive a reload and show up in a match. */
 tests.faces = async () => {
-  const p = await open([390, 844]), nasty = '<i>Pwasd</i>';
+  const p = await open([390, 844], {}, crowded()), nasty = '<i>Pwasd</i>';
   assert.match((await saved(p)).profile.face, /^[012]..0.$/, 'everyone starts with a character they own');
   await p.waitForSelector('text=Add your name');
   // The Avatar button in the menu's bottom row opens the same sheet, and every label fits on narrow phones.
@@ -186,7 +189,7 @@ tests.faces = async () => {
 };
 /** Playing as a character earns its items, and levels open more characters. */
 tests.collect = async () => {
-  const p = await open([390, 844], {}, JSON.stringify({ version: 2, plays: { cat: 1 }, profile: { name: 'Joe', face: '03000', face2: 'b1240' }, progression: { level: 6 } }));
+  const p = await open([390, 844], {}, crowded({ plays: { cat: 1 }, profile: { name: 'Joe', face: '03000', face2: 'b1240' }, progression: { level: 6 } }));
   assert.equal((await saved(p)).profile.face2, '01200', 'a locked picture is swapped for an owned one');
   await p.click('text=Play'); await crash(p); await p.click('text=Play again'); await p.waitForSelector('text=New item for Cat: Ribbon');
   assert.equal((await saved(p)).plays.cat, 2); await p.click('#pause'); await p.click('[data-act=quit]'); assert.equal((await saved(p)).plays.cat, 2, 'quitting early does not count'); await p.waitForSelector('[data-act=edit-face]'); await p.click('[data-act=edit-face]');
@@ -195,12 +198,12 @@ tests.collect = async () => {
 };
 /** Two players on one screen each have a name, and the result uses it. */
 tests.duo = async () => {
-  const p = await open([1100, 720], {}, JSON.stringify({ version: 2, profile: { name: 'Joe' } }));
+  const p = await open([1100, 720], {}, crowded({ profile: { name: 'Joe' } }));
   await p.click('text=Airplane'); await p.click('text=Set up'); await p.click('[data-act=edit-face][data-v="2"]'); await p.fill('#name', 'joe'); await p.click('text=Done');
   await p.waitForSelector('text=Two players, one screen'); await shot(p, 'duo-names');
-  await p.click('[data-act=duo-start]'); await p.waitForTimeout(500); assert.match(await p.textContent('#h-sub'), /^Joe ·/); assert.match(await p.textContent('#h-sub2'), /^joe 2 ·/); await shot(p, 'duo-play');
-  await p.keyboard.down('KeyW'); await p.keyboard.down('ArrowUp'); await p.waitForTimeout(1500); await p.keyboard.up('KeyW'); await p.keyboard.up('ArrowUp');
-  for (let i = 0; i < 120 && !(await p.$('.sheet')); i++) { const w = ['KeyD', 'KeyS', 'KeyA', 'KeyW'][i % 4], k = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'][i % 4]; await p.keyboard.down(w); await p.keyboard.down(k); await p.waitForTimeout(390); await p.keyboard.up(w); await p.keyboard.up(k); }
+  await p.click('[data-act=air-mode][data-v=blitz]'); await p.click('[data-act=duo-start]'); await p.waitForTimeout(500); assert.match(await p.textContent('#h-sub'), /^Joe ·/); assert.match(await p.textContent('#h-sub2'), /^joe 2 ·/); await shot(p, 'duo-play');
+  // Bots usually catch both players within seconds. If not, Blitz's one-minute clock ends the match.
+  await p.waitForSelector('.sheet', { timeout: 90000 });
   const title = await p.textContent('.sheet h2'); assert.match(title, /^(Joe wins!|joe 2 wins!|It’s a tie!)$/); assert.equal((await p.$$('.sheet canvas[data-face]')).length, 2); await shot(p, 'duo-end');
 };
 /** Map size and players are chosen on the menu, remembered, and used by the match. */
@@ -245,7 +248,7 @@ tests.keys = async () => {
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */
 tests.camera = async () => {
-  const p = await open([900, 900]);
+  const p = await open([900, 900], {}, crowded());
   await p.click('text=Play'); await crash(p); await p.click('text=Share as a ghost'); const code = await p.inputValue('#code');
   const luma = await p.evaluate(() => { const c = document.createElement('canvas'), q = document.querySelector('#qr'); c.width = c.height = 720; const x = c.getContext('2d'); x.fillStyle = '#777'; x.fillRect(0, 0, 720, 720); x.translate(360, 360); x.rotate(0.12); x.drawImage(q, -290, -290, 580, 580); return [...x.getImageData(0, 0, 720, 720).data].filter((_, i) => i % 4 === 0).map((v) => 16 + v * 0.3 * 0.86); });
   const file = `${tmpdir()}/yumyum-cam-${process.pid}.y4m`, frame = Buffer.concat([Buffer.from('FRAME\n'), Buffer.from(luma), Buffer.alloc(720 * 720 / 2, 128)]);
