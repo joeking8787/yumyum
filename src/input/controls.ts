@@ -11,6 +11,9 @@ export class Controls {
   two = false;
   mode: 'joystick' | 'drag' = 'joystick';
   stick: Stick | null = null;
+  /** Whether this match has a Use button. */
+  useOn = false;
+  private using = false;
   private pid = -1;
   private readonly keys = new Set<string>();
   private pointer: Vec2 | null = null;       // mouse position, or the finger in drag mode
@@ -36,6 +39,12 @@ export class Controls {
     };
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(t, up);
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'KeyE') {
+        // Space still presses whichever button has the focus.
+        if (!this.useOn || e.repeat || /^(BUTTON|INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) return;
+        this.pressUse(); e.preventDefault();
+        return;
+      }
       if (!(e.code in WASD || e.code in ARROWS)) return;
       this.keys.add(e.code); this.pointer = null;
       if ((e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'TEXTAREA') e.preventDefault();
@@ -45,7 +54,11 @@ export class Controls {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  reset(): void { this.keys.clear(); this.dual.reset(); this.stick = null; this.pointer = null; this.pid = -1; }
+  /** From the Use button or its keys. It waits here for the next steering sample. */
+  pressUse(): void { this.using = this.useOn; }
+  takeUse(): boolean { const u = this.using; this.using = false; return u; }
+
+  reset(): void { this.using = false; this.keys.clear(); this.dual.reset(); this.stick = null; this.pointer = null; this.pid = -1; }
 
   private fromKeys(map: Record<string, [number, number]>): number | null {
     let x = 0, y = 0;

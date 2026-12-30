@@ -3,7 +3,7 @@ import { PI, TAU, datan2, dcos, dist, dsin, wrap } from './prng';
 import type { Engine } from './engine';
 import type { BotState, Entity, Vec2 } from './types';
 
-export interface BotPreset { tick: number; cap: number; aggression: number; }
+export interface BotPreset { tick: number; cap: number; aggression: number; /** Hesitates before firing a powerup, in Battle. */ slow?: boolean; }
 
 interface Brain {
   preset: BotPreset;
@@ -14,6 +14,8 @@ interface Brain {
   goal: Vec2 | null;
   prey: number;         // target id while cutting
   huntRest: number;     // seconds until it may roll for a cut again
+  snack: Vec2 | null;   // the parcel it is heading for
+  wait: number;         // seconds until a slow bot fires, or -1
 }
 
 /** Five states: expand, return, cut, evade and wander. Uses only the engine's PRNG, so replays match. */
@@ -22,7 +24,7 @@ export class BotController {
   constructor(private readonly g: Engine) {}
 
   add(id: number, preset: BotPreset): void {
-    this.brains.set(id, { preset, think: 0, heading: 0, bend: 1, phase: 0, goal: null, prey: 0, huntRest: 2 });
+    this.brains.set(id, { preset, think: 0, heading: 0, bend: 1, phase: 0, goal: null, prey: 0, huntRest: 2, snack: null, wait: -1 });
     const e = this.g.entity(id) as Entity | undefined;
     if (e?.alive) this.enter(e, this.brains.get(id)!, e.trail.length ? 'return' : 'expand');
   }
@@ -30,7 +32,7 @@ export class BotController {
   reset(e: Entity): void {
     const b = this.brains.get(e.id);
     if (!b) return;
-    b.goal = { x: e.x, y: e.y }; b.think = 0; b.huntRest = 2;
+    b.goal = { x: e.x, y: e.y }; b.think = 0; b.huntRest = 2; b.snack = null; b.wait = -1;
     this.enter(e, b, 'wander');
   }
 
@@ -40,7 +42,8 @@ export class BotController {
       if (!e.alive) continue;
       b.think -= dt; b.huntRest -= dt; b.phase += dt;
       e.stateTimer = (e.stateTimer ?? 0) - dt;
-      if (b.think <= 0) { b.think += b.preset.tick; this.decide(e, b); }
+      if (b.think <= 0) { b.think += b.preset.tick; this.decide(e, b); if (this.g.power) this.battle(e, b); }
+      if (b.wait >= 0 && (b.wait -= dt) < 0) { b.wait = -1; this.g.use(id); }
       this.steer(e, b);
     }
   }
@@ -121,6 +124,22 @@ export class BotController {
     }
   }
 
+  /** Battle only: which parcel to fetch, and when to fire the one it holds. */
+  private battle(e: Entity, b: Brain): void {
+    const { state, power } = this.g, length = e.trail.length * CONFIG.TRAIL_SAMPLE_SPACING, free = e.botState === 'expand' || e.botState === 'wander';
+    if (e.held || !free || !power!.parcels.some((p) => p === b.snack)) b.snack = null;
+    if (!e.held && free && !b.snack && length <= CONFIG.BATTLE_BOT_SHORT_RIBBON_PX) {
+      let best: number = CONFIG.BATTLE_BOT_PARCEL_PX;
+      for (const p of power!.parcels) { const d = dist(p.x - e.x, p.y - e.y); if (d < best) { best = d; b.snack = p; } }
+    }
+    if (!e.held || b.wait >= 0) return;
+    const go = e.held === 'bubble' ? length > 0 && this.threat(e) < CONFIG.BATTLE_BOT_BUBBLE_PX
+      : e.held === 'zoom' ? length > b.preset.cap && e.botState === 'return'
+      : state.entities.some((o) => o.alive && o !== e && dist(o.x - e.x, o.y - e.y) < CONFIG.BATTLE_BOT_JAM_PX && Math.abs(wrap(datan2(e.y - o.y, e.x - o.x) - e.angle)) < PI / 3);
+    if (!go) return;
+    if (b.preset.slow) b.wait = this.g.rng.range(CONFIG.BATTLE_BOT_WAIT_MIN_SEC, CONFIG.BATTLE_BOT_WAIT_MAX_SEC); else this.g.use(e.id);
+  }
+
   private hunt(e: Entity, b: Brain): void {
     const { grid, state, rng } = this.g, crownHunt = state.mode === 'crown';
     let best = Infinity, prey: Entity | null = null, goal: Vec2 | null = null;
@@ -160,7 +179,12 @@ export class BotController {
   private steer(e: Entity, b: Brain): void {
     const { g } = this, length = e.trail.length * CONFIG.TRAIL_SAMPLE_SPACING;
     let want: number;
-    if (e.botState === 'expand') {
+    if (b.snack && (e.botState === 'expand' || e.botState === 'wander')) {
+      const dx = b.snack.x - e.x, dy = b.snack.y - e.y;
+      want = datan2(dy, dx);
+      // Too close to turn onto it: carry straight on and come round again, instead of circling it.
+      if (Math.abs(wrap(want - e.angle)) > 1.1 && dist(dx, dy) < 120) want = e.angle;
+    } else if (e.botState === 'expand') {
       // Curl steadily so the path home closes a fat loop instead of a thin sliver.
       want = b.heading + b.bend * Math.min(1, length / b.preset.cap) + dsin(b.phase * 2.1) * 0.22;
     } else if (b.goal) {

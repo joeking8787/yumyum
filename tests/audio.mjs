@@ -15,7 +15,7 @@ const render = (steps, on = true, voices = true) => page.evaluate(async ([steps,
   d.forEach((v, i) => { const a = Math.abs(v); if (a > peak) peak = a; if (a > 0.002) end = i / 44100; if (i > 44100 && a > steady) steady = a; });
   return { peak, end, steady };
 }, [steps, on, voices]);
-const one = { peel: [], 'capture small': ['capture', 0.3], 'capture huge': ['capture', 20], 'boop me': ['boop', 'me'], 'boop win': ['boop', 'win'], 'boop near': ['boop', 'near'], crown: [], boost: [], victory: [], tap: [], coin: [], tick: [] };
+const one = { peel: [], 'capture small': ['capture', 0.3], 'capture huge': ['capture', 20], 'boop me': ['boop', 'me'], 'boop win': ['boop', 'win'], 'boop near': ['boop', 'near'], crown: [], boost: [], victory: [], tap: [], coin: [], tick: [], pickup: [], bubble: [], zoom: [], jam: [], finalLap: [], suddenDeath: [], softTick: [] };
 try {
   const got = {};
   for (const [name, call] of Object.entries(one)) {
@@ -25,7 +25,7 @@ try {
     assert.equal((await render([step], false)).peak, 0, `${name} ignores the Sound setting`);
     assert.equal((await render([['sleep'], step])).peak, 0, `${name} plays while hidden`);
   }
-  assert.ok(got['boop near'].peak < got['boop win'].peak);
+  assert.ok(got['boop near'].peak < got['boop win'].peak); assert.ok(got.softTick.peak < got.tick.peak / 1.5, 'the Final Lap tick stays soft');
   const pile = await render([['capture', 20], ['boop', 'win'], ['victory'], ['crown'], ['motion', 1, 1]]);
   console.log(`everything     peak ${pile.peak.toFixed(3)}`); assert.ok(pile.peak <= 1, 'a pile-up clips');
   const once = await render([['victory']]), twice = await render([['victory'], ['victory']]);

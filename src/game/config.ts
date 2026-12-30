@@ -78,6 +78,38 @@ export const CONFIG = {
   SHRINK_DELAY_SEC: 30,
   SHRINK_RATE_PX_PER_SEC: 12,
 
+  // Battle
+  BATTLE_LIMIT_SEC: 90,
+  BATTLE_PLAYERS: 4,
+  BATTLE_FINAL_LAP_SEC: 30,            // on the clock when it starts
+  BATTLE_SUDDEN_DEATH_SEC: 15,
+  BATTLE_RESPAWN_SEC: 3,
+  BATTLE_PARCEL_FIRST_SEC: 8,
+  BATTLE_PARCEL_GAP_MIN_SEC: 6,
+  BATTLE_PARCEL_GAP_MAX_SEC: 10,
+  BATTLE_PARCEL_MAX: 3,                // on the map at once
+  BATTLE_PARCEL_WALL_CELLS: 3,
+  BATTLE_PARCEL_CRITTER_GAP_PX: 120,
+  BATTLE_FINAL_LAP_GAP_PX: 260,        // from the leader, scaled with the map
+  BATTLE_PICKUP_PX: 28,
+  BATTLE_BUBBLE_SEC: 3,
+  BATTLE_ZOOM_SEC: 3.5,
+  BATTLE_ZOOM_SPEED: 1.45,
+  BATTLE_SPEED_CAP: 1.8,               // with edge boost on top
+  BATTLE_JAM_BLOBS: 3,
+  BATTLE_JAM_SIZE_PX: 32,              // across
+  BATTLE_JAM_GAP_PX: 40,
+  BATTLE_JAM_SEC: 8,
+  BATTLE_JAM_FREEZE_SEC: 0.5,
+  BATTLE_JAM_SLOW_SEC: 1.5,
+  BATTLE_JAM_SPEED: 0.7,
+  BATTLE_BOT_PARCEL_PX: 300,           // how far bots go for a parcel
+  BATTLE_BOT_SHORT_RIBBON_PX: 120,     // and the longest ribbon they set off with
+  BATTLE_BOT_BUBBLE_PX: 150,
+  BATTLE_BOT_JAM_PX: 250,
+  BATTLE_BOT_WAIT_MIN_SEC: 0.5,        // easy bots only
+  BATTLE_BOT_WAIT_MAX_SEC: 1.5,
+
   // Progression & Caps
   MAP_PAY: { small: 0.6, medium: 0.8, large: 1 },      // turf and clear rewards, because smaller maps fill faster
   INK_PER_PCT: 1.5,

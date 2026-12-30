@@ -87,7 +87,8 @@ export function decodeChallenge(text: string): GhostChallengeCode | null {
   if (!MAP_SIZES.includes(size) || !PLAYER_COUNTS.includes(players)) return null;
   if (bytes.length > Math.ceil(CONFIG.REPLAY_MAX_DECODED_BYTES * 4 / 3) || sum !== crc) return null;
   const mode = p[3] as GameModeId;
-  if (!Object.hasOwn(MODES, mode) || !ROSTER.some((c) => c.id === p[5])) return null;
+  // Battle can't be replayed: codes have nowhere to keep Use presses.
+  if (!Object.hasOwn(MODES, mode) || mode === 'battle' || !ROSTER.some((c) => c.id === p[5])) return null;
   const who = owner(p);
   if (!who) return null;
   const [seed, pct, kills, durMs] = [parseInt(p[2], 36), +p[6] / 100, +p[7], +p[8]];

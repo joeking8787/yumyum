@@ -182,6 +182,19 @@ export class Sfx {
   }
   tap(): void { this.pop(0, vary(760), 0.8); this.thump(0, 0.4, 420); }
   coin(): void { this.thump(0, 0.35, 480); for (const [f, at] of [[1568, 0], [2093, 0.075]]) { this.tone(f, at, 0.28, 'sine', 0.42); this.tone(f * 2.76, at, 0.09, 'sine', 0.16); } }
+  /** Unwrapping a snack parcel. */
+  pickup(): void { this.thump(0, 0.35, 460); this.crackle(0, 0.14, 6, 0.6, 2200, 5200); this.pop(0.05, 620, 0.5); this.pop(0.12, 930, 0.5); }
+  /** Tissue paper puffing up into a bubble. */
+  bubble(): void { this.paper(0, 0.3, 0.7, 700, 2600, 1.2, 0.12); this.tone(300, 0, 0.34, 'sine', 0.55, 880, 0.05); this.pop(0.28, 990, 0.4); }
+  /** A quick bite, then a rising whizz. */
+  zoom(): void { this.thump(0, 0.6, 340); this.crackle(0, 0.08, 4, 0.7, 1800, 4000); this.tone(260, 0.05, 0.4, 'triangle', 0.45, 1300, 0.03); this.paper(0.05, 0.42, 0.8, 600, 3600, 1, 0.1); }
+  /** Three wet plops. */
+  jam(): void { [0, 0.09, 0.18].forEach((at, i) => { this.tone(300 - i * 45, at, 0.13, 'sine', 0.7, 110, 0.004); this.paper(at, 0.07, 0.6, 700, 300, 1.2); }); }
+  finalLap(): void { [659, 784, 988, 1319].forEach((f, i) => { this.marimba(i * 0.11, f, 0.5, 0.4); this.thump(i * 0.11, 0.3, 380); }); }
+  /** A slow drum, falling. */
+  suddenDeath(): void { [440, 349, 262].forEach((f, i) => { this.thump(i * 0.2, 0.9, 240); this.tone(f, i * 0.2, 0.34, 'triangle', 0.5, f * 0.97, 0.01); }); this.crackle(0.4, 0.3, 8, 0.6, 1200, 4200); }
+  /** Quieter, for every second of the Final Lap. */
+  softTick(): void { this.thump(0, 0.12, 520); this.tone(980, 0, 0.05, 'sine', 0.28, 800, 0.002); }
   tick(): void { this.thump(0, 0.35, 520); this.tone(1150, 0, 0.05, 'sine', 0.75, 900, 0.002); this.tone(2650, 0, 0.02, 'sine', 0.12); this.paper(0, 0.01, 0.2, 2200); }
 
   ambient(on: boolean): void {

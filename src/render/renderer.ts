@@ -1,7 +1,8 @@
 import { CONFIG } from '../game/config';
 import type { Engine } from '../game/engine';
+import type { Powerups } from '../game/powerups';
 import { Prng, TAU } from '../game/prng';
-import type { Entity, PatternId, Vec2 } from '../game/types';
+import type { Entity, PatternId, PowerupId, Vec2 } from '../game/types';
 import type { OutfitId } from '../meta/outfits';
 import { PALETTE, SpriteCache, critter, drawCritter, shade, type FxShape, type TrailStyle } from './creatures';
 import { faceSprite } from './faces';
@@ -73,6 +74,44 @@ export function drawKey(c: Ctx, r: number): void {
   c.strokeStyle = '#8A5F1C'; c.lineWidth = r * 0.42; c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = r * 0.24; c.stroke();
   c.fillStyle = '#F2B53C'; c.fill('evenodd');
   c.clip('evenodd'); c.fillStyle = '#FFD66B'; c.beginPath(); c.moveTo(-r, -r); c.lineTo(r * 0.1, -r); c.lineTo(-r * 0.05, r); c.lineTo(-r, r); c.fill();
+  c.restore();
+}
+
+const POWER_COLORS: Record<PowerupId, string> = { bubble: '#9CD6FF', zoom: '#FFD257', jam: '#E8608F' };
+/** A splat of jam about `r` px in radius, with a shine. */
+function drawJam(c: Ctx, r: number): void {
+  const at = (i: number): [number, number] => { const a = i * TAU / 12, q = r * (i % 2 ? 0.74 : i % 4 ? 1.2 : 1.05); return [Math.cos(a) * q, Math.sin(a) * q]; };
+  c.beginPath();
+  for (let i = 0; i <= 12; i++) { const p = at(i), n = at(i + 1), mx = (p[0] + n[0]) / 2, my = (p[1] + n[1]) / 2; if (i) c.quadraticCurveTo(...p, mx, my); else c.moveTo(mx, my); }
+  c.closePath(); c.lineJoin = 'round'; c.fillStyle = POWER_COLORS.jam; c.strokeStyle = shade(POWER_COLORS.jam, -0.28); c.lineWidth = r * 0.14; c.stroke(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.ellipse(-r * 0.32, -r * 0.36, r * 0.28, r * 0.15, -0.6, 0, 7); c.fill();
+}
+/** A powerup's picture, about `r` px in radius. */
+export function drawPowerup(c: Ctx, kind: PowerupId, r: number): void {
+  c.save(); c.lineJoin = 'round';
+  if (kind === 'jam') drawJam(c, r * 0.95);
+  else if (kind === 'bubble') {
+    c.fillStyle = 'rgba(156,214,255,.55)'; c.strokeStyle = '#4FA8E8'; c.lineWidth = r * 0.12;
+    c.beginPath(); c.arc(0, 0, r * 0.88, 0, 7); c.fill(); c.stroke();
+    // Folds in the tissue paper.
+    c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = r * 0.13; c.lineCap = 'round'; c.beginPath(); c.arc(0, 0, r * 0.6, 3.5, 4.6); c.stroke(); c.beginPath(); c.arc(0, 0, r * 0.6, 0.6, 1.1); c.stroke();
+  } else {
+    // A paper cookie shaped like a lightning bolt.
+    c.beginPath(); for (const [x, y] of [[0.22, -1], [-0.62, 0.16], [-0.08, 0.16], [-0.26, 1], [0.64, -0.24], [0.08, -0.24]]) c.lineTo(x * r, y * r); c.closePath();
+    c.strokeStyle = '#A8741A'; c.lineWidth = r * 0.2; c.stroke(); c.fillStyle = '#FFD257'; c.fill();
+    c.fillStyle = '#FFF0A5'; c.beginPath(); c.moveTo(0.14 * r, -0.8 * r); c.lineTo(-0.44 * r, 0.02 * r); c.lineTo(-0.16 * r, 0.02 * r); c.closePath(); c.fill();
+  }
+  c.restore();
+}
+/** A paper parcel with a ribbon bow, in its powerup's colour. */
+function drawParcel(c: Ctx, kind: PowerupId, r: number): void {
+  const col = POWER_COLORS[kind], dark = shade(col, -0.28);
+  c.save(); c.lineJoin = 'round'; c.lineWidth = 2.5; c.strokeStyle = dark;
+  c.fillStyle = shade(col, -0.16); c.fillRect(-r, -r * 0.6, r * 2, r * 1.7);
+  c.fillStyle = '#FFFDF8'; c.fillRect(-r, -r * 0.8, r * 2, r * 1.7); c.strokeRect(-r, -r * 0.8, r * 2, r * 1.7);
+  c.fillStyle = col; c.fillRect(-r * 0.2, -r * 0.8, r * 0.4, r * 1.7); c.fillRect(-r, -r * 0.12, r * 2, r * 0.36);
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(0, -r * 0.8); c.lineTo(s * r * 0.75, -r * 1.35); c.lineTo(s * r * 0.75, -r * 0.65); c.closePath(); c.fill(); c.stroke(); }
+  c.beginPath(); c.arc(0, -r * 0.84, r * 0.2, 0, 7); c.fill(); c.stroke();
   c.restore();
 }
 
@@ -242,6 +281,7 @@ export class Renderer {
       }
       this.rim(eng);
       if (key && seen(key.x, key.y)) this.key(key);
+      if (eng.power) this.battle(eng.power, seen);
       for (const e of eng.state.entities) if (e.alive && e.trail.length) this.ribbon(e, eng, alpha);
       if (ghost) { c.globalAlpha = 0.45; for (const e of ghost.state.entities.slice(0, 1)) if (e.alive) { this.ribbon(e, ghost, alpha); this.actor(e, ghost, alpha, cam.zoom, 0.45); } c.globalAlpha = 1; }
       for (const e of eng.state.entities) if (e.alive && seen(e.x, e.y)) this.actor(e, eng, alpha, cam.zoom);
@@ -346,6 +386,23 @@ export class Renderer {
     c.restore();
   }
 
+  /** Battle's jam and parcels, on the ground. */
+  private battle(power: Powerups, seen: (x: number, y: number) => boolean): void {
+    const c = this.ctx;
+    for (const j of power.jams) {
+      if (!seen(j.x, j.y)) continue;
+      c.save(); c.translate(j.x, j.y); c.rotate(j.x); c.globalAlpha = Math.min(1, j.left); drawJam(c, CONFIG.BATTLE_JAM_SIZE_PX / 2); c.restore();
+    }
+    for (const p of power.parcels) {
+      if (!seen(p.x, p.y)) continue;
+      const lift = this.calm ? 0 : Math.sin(this.time * 3 + p.x) * 4;
+      c.save(); c.translate(p.x, p.y);
+      c.fillStyle = 'rgba(90,70,96,.22)'; c.beginPath(); c.ellipse(0, 20, 18 - lift * 0.4, 6, 0, 0, 7); c.fill();
+      c.translate(0, -2 - lift); c.rotate(this.calm ? 0 : Math.sin(this.time * 2 + p.y) * 0.08); drawParcel(c, p.kind, 16);
+      c.restore();
+    }
+  }
+
   private rim(eng: Engine): void {
     const c = this.ctx, b = BIOMES[this.theme] ?? BIOMES.meadow, R = eng.state.arenaRadius;
     this.arena(R, 8); c.lineWidth = 20; c.strokeStyle = b.rim; c.stroke();
@@ -382,13 +439,31 @@ export class Renderer {
       c.strokeStyle = '#fff'; c.lineWidth = 3; c.globalAlpha = Math.min(1, e.shieldTimer * 2) * 0.9; c.setLineDash([8, 6]); c.lineDashOffset = this.time * 30;
       c.beginPath(); c.arc(0, 0, R + 12, 0, 7); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
+    if (e.zoomSec > 0) {
+      c.save(); c.rotate(e.angle); c.lineCap = 'round';
+      for (let i = 0; i < 5; i++) {
+        const y = (i - 2) * 7, run = this.calm ? 0 : (this.time * 5 + i * 0.37) % 1, x = -R - 8 - run * 16, len = 16 + (i % 2) * 10;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x - len, y); c.globalAlpha = 1 - run * 0.6;
+        c.strokeStyle = '#A8741A'; c.lineWidth = 5; c.stroke(); c.strokeStyle = '#FFD257'; c.lineWidth = 3; c.stroke();
+      }
+      c.restore();
+    }
     if (this.calm && e.boost > 0) { c.strokeStyle = boostColor(e.boost); c.lineWidth = 4; c.beginPath(); c.arc(0, 0, R + 7, 0, 7); c.stroke(); }
+    if (e.jamSlowSec > 0) { c.save(); c.translate(0, R * 0.8); c.scale(1.25, 0.6); drawJam(c, R); c.restore(); }
     const q = e.squashPhase, spring = q > 0 ? Math.sin(q * Math.PI * 1.5 + Math.PI / 2 * (1 - q)) * q : 0;
     this.sprites.draw(c, cr, R, {
       t: this.calm ? 0 : this.time + e.id, turn: e.turnRate, blink: this.blink[e.id] < 0, squash: spring,
       flip: this.face[e.id] < 0, crown: fade === 1 && eng.state.crownId === e.id, tint: e.color, alpha: fade,
       outfit: fade === 1 ? this.styles.get(e.id)?.outfit : undefined, // A ghost shares the player's id.
     }, zoom * this.dpr);
+    if (e.bubbleSec > 0) {
+      // Flickers just before it bursts.
+      const wob = this.calm ? 0 : Math.sin(this.time * 6) * 1.5, r = R + 18;
+      c.globalAlpha = e.bubbleSec > 0.7 || this.calm || Math.sin(this.time * 30) > 0 ? 1 : 0.45;
+      c.beginPath(); c.ellipse(0, 0, r + wob, r - wob, 0, 0, 7); c.fillStyle = 'rgba(156,214,255,.2)'; c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 6; c.stroke(); c.strokeStyle = '#4FA8E8'; c.lineWidth = 2.5; c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 3.5; c.lineCap = 'round'; c.beginPath(); c.arc(0, 0, r - 7, 3.6, 4.5); c.stroke(); c.globalAlpha = 1;
+    }
     c.restore();
     if (this.names) {
       const k = 1 / Math.min(1, zoom * 1.1), size = 26 * k, gap = 4 * k;

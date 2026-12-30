@@ -142,6 +142,25 @@ textarea, input[type=text] { width: 100%; font-size: 16px; font-weight: 600; bor
 .race { position: absolute; top: calc(48px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); background: rgba(255,253,248,.86); border-radius: 12px; padding: 4px 12px; font-size: 14px; white-space: nowrap; }
 @media (max-width: 640px) { .race { top: calc(176px + env(safe-area-inset-top)); } }
 #mini { position: absolute; width: 112px; height: 112px; bottom: calc(12px + env(safe-area-inset-bottom)); right: calc(12px + env(safe-area-inset-right)); border-radius: 50%; border: 3px solid #fff; box-shadow: 0 3px 0 var(--line); background: #faf6ee; opacity: .92; }
+/* Battle: the Use button takes the corner, and the minimap moves above it, or beside it when there is little height. */
+#use { position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); width: 88px; height: 88px; padding: 0; border: 3px dashed rgba(78,59,84,.38); border-radius: 50%; background: rgba(255,253,248,.4); pointer-events: auto; touch-action: none; display: grid; place-items: center; }
+#use canvas { width: 82px; height: 82px; }
+#use.full { border: 3px solid #fff; background: var(--butter); box-shadow: 0 5px 0 #c9b56a, 0 10px 16px rgba(78,59,84,.18); } #use.full canvas { animation: bob 1.6s ease-in-out infinite; }
+#use:active { transform: scale(1.1, .84); }
+@keyframes bob { 50% { transform: translateY(-5px) rotate(4deg); } }
+.hud.battle #mini { bottom: calc(122px + env(safe-area-inset-bottom)); } .hud.battle .tip { bottom: calc(246px + env(safe-area-inset-bottom)); }
+@media (orientation: landscape) { .hud.battle #mini { bottom: calc(12px + env(safe-area-inset-bottom)); right: calc(122px + env(safe-area-inset-right)); } .hud.battle .tip { bottom: calc(136px + env(safe-area-inset-bottom)); } }
+.clock.gold { color: #b5790b; }
+/* On narrow phones the board would cover a centred clock. */
+@media (max-width: 480px) { .hud.battle .clock { top: calc(74px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); transform: none; } }
+#h-banner { position: absolute; top: 30%; left: 0; right: 0; text-align: center; }
+.banner { display: inline-block; max-width: 92vw; padding: 8px 24px; border-radius: 18px; background: #ffd257; box-shadow: 0 5px 0 #c99a2b; font-size: clamp(20px, 6.6vw, 42px); font-weight: 900; line-height: 1.15; animation: banner 2.4s both; }
+.banner.late { background: #ff9e91; box-shadow: 0 5px 0 #c9584c; }
+@keyframes banner { 0% { transform: scale(.4) rotate(-6deg); opacity: 0; } 12% { transform: scale(1.1) rotate(-2deg); opacity: 1; } 20%, 82% { transform: rotate(-2deg); opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
+/* Battle results */
+.places { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.places li { display: grid; grid-template-columns: 36px 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 14px; background: #fbf1ea; } .places li.me { background: var(--butter); }
+.places canvas { width: 44px; height: 44px; } .places div b { display: block; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .places small { display: block; font-size: 13px; line-height: 1.25; color: var(--soft); } .places li.me small { color: var(--ink); } .places .pct { font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; }
 #pause { position: absolute; bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); pointer-events: auto; width: 50px; height: 50px; padding: 0; border-radius: 16px; display: grid; place-items: center; }
 #pause i { width: 16px; height: 18px; border: solid var(--ink); border-width: 0 5px; }
 .p2score { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); text-align: right; }
@@ -156,4 +175,5 @@ textarea, input[type=text] { width: 100%; font-size: 16px; font-weight: 600; bor
 #toasts { position: fixed; top: calc(62px + env(safe-area-inset-top)); left: 0; right: 0; display: grid; justify-items: center; gap: 8px; pointer-events: none; z-index: 5; }
 .toast { background: var(--ink); color: #fff; border-radius: 16px; padding: 10px 18px; max-width: 88vw; font-weight: 800; animation: drop .28s cubic-bezier(.3,1.6,.6,1); }
 @keyframes drop { from { transform: translateY(-24px) scale(.9); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .toast, .btn, .switch::after { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .toast, .btn, .switch::after { animation: none; transition: none; } #use.full canvas { animation: none; } .banner { animation-name: fade; } }
+@keyframes fade { 0%, 100% { opacity: 0; } 12%, 82% { opacity: 1; } }

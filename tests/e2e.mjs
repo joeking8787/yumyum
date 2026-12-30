@@ -245,6 +245,51 @@ tests.keys = async () => {
   }
   await p.waitForTimeout(300); await shot(p, 'key-match');
 };
+/** Battle: the Use button fits every phone, a parcel is fetched and fired, and the match ends in a table of four. */
+tests.battle = async () => {
+  const save = JSON.stringify({ version: 2, gamesPlayed: 5, profile: { name: 'Joe' }, progression: { trophies: 450, league: 'slate' }, settings: { mapSize: 'small', players: 13 } });
+  const locked = await open([390, 844]); assert.ok(await locked.isDisabled('[data-v=battle]')); assert.match(await locked.textContent('[data-v=battle]'), /Slate League/); await locked.context().close();
+  const p = await open([320, 568], { hasTouch: true, isMobile: true }, save), cdp = await p.context().newCDPSession(p);
+  const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
+  await p.tap('[data-v=battle]'); assert.match(await p.textContent('.setup'), /Players4/); assert.ok(await p.locator('.setup .chip').nth(1).isDisabled()); await shot(p, 'battle-menu');
+  await p.tap('text=Play'); await p.waitForTimeout(400); assert.match(await p.textContent('#h-clock'), /1:(30|2\d)/); assert.equal(await p.locator('#h-board li').count(), 4);
+  for (const [w, h] of [[320, 568], [360, 640], [430, 932], [568, 320], [640, 360], [932, 430]]) {
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(120);
+    const bad = await p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), u = r('#use'), hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const seen = document.elementFromPoint(u.x + 44, u.y + 44)?.closest('#use'), boxes = { mini: r('#mini'), board: r('#h-board'), pause: r('#pause'), score: r('.score') }, late = r('#h-clock');
+      return [...Object.keys(boxes).filter((k) => hit(u, boxes[k]) || (k !== 'mini' && hit(boxes.mini, boxes[k]))), ...['board', 'score'].filter((k) => hit(late, boxes[k])).map((k) => `clock under ${k}`), ...(seen && u.width === 88 && u.right === innerWidth - 20 && u.bottom === innerHeight - 20 ? [] : ['place'])]; });
+    assert.deepEqual(bad, [], `Use button at ${w}x${h}`);
+    if (w === 320 || h === 320) await shot(p, w === 320 ? 'battle-hud-small' : 'battle-hud-wide');
+  }
+  await p.setViewportSize({ width: 360, height: 640 }); await p.waitForTimeout(100);
+  const [x, y] = [360 - 64, 640 - 64];
+  await t('touchStart', [[x, y, 1]]); await t('touchMove', [[x - 90, y - 60, 1]]); await p.waitForTimeout(150); assert.equal(await p.$('.stick'), null, 'a touch on Use never steers');
+  await t('touchEnd', []);
+  // Drives to the nearest parcel by reading the minimap, as a player would. Counts four arrow keys as eight directions.
+  await p.evaluate(() => {
+    const down = new Set(), send = (type, code) => document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    window.__drive = setInterval(() => {
+      if (document.querySelector('.sheet')) return;
+      const c = document.querySelector('#mini'); if (!c) return;
+      const d = c.getContext('2d').getImageData(0, 0, 224, 224).data, find = (r, g, b) => { let n = 0, x = 0, y = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === g && d[i + 2] === b) { n++; x += i / 4 % 224; y += Math.floor(i / 4 / 224); } return n ? [x / n, y / n] : null; };
+      const me = find(78, 59, 84), at = find(194, 65, 122), want = new Set();
+      if (me && at) { const a = Math.round(Math.atan2(at[1] - me[1], at[0] - me[0]) / (Math.PI / 4)); if (Math.abs(a) <= 1) want.add('ArrowRight'); if (Math.abs(a) >= 3) want.add('ArrowLeft'); if (a >= 1 && a <= 3) want.add('ArrowDown'); if (a <= -1 && a >= -3) want.add('ArrowUp'); }
+      for (const k of down) if (!want.has(k)) { send('keyup', k); down.delete(k); }
+      for (const k of want) if (!down.has(k)) { send('keydown', k); down.add(k); }
+    }, 60);
+  });
+  await p.waitForSelector('#use.full', { timeout: 75000 }); assert.match(await p.getAttribute('#use', 'aria-label'), /^Use (Bubble|Zoomy Snack|Jam Splat)$/); await shot(p, 'battle-hud');
+  // A joystick thumb that slides over the button keeps steering and fires nothing.
+  await p.evaluate(() => { clearInterval(window.__drive); window.dispatchEvent(new Event('blur')); });
+  await t('touchStart', [[120, 420, 1]]); await t('touchMove', [[x, y, 1]]); await p.waitForTimeout(150); assert.ok(await p.$('.stick')); assert.ok(await p.$('#use.full'), 'sliding over Use does not fire it'); await t('touchEnd', []);
+  await p.keyboard.press('Space'); await p.waitForFunction(() => !document.querySelector('#use.full'), undefined, { timeout: 2000 }); await shot(p, 'battle-fired');
+  await p.waitForSelector('.banner', { timeout: 95000 }); assert.equal(await p.textContent('.banner'), 'Final lap!'); await p.waitForTimeout(500); await shot(p, 'battle-final'); assert.ok(await p.$('.clock.gold'));
+  await p.waitForSelector('.banner.late', { timeout: 40000 }); await p.waitForTimeout(400); assert.ok(await p.$('.clock.low')); await shot(p, 'battle-sudden');
+  await p.waitForSelector('.places', { timeout: 40000 }); assert.equal(await p.locator('.places li').count(), 4); assert.match(await p.textContent('.places li.me'), /Joe.*(boop|boops) · .*\d%/); await shot(p, 'battle-results');
+  for (const q of ['[data-act=share]', '[data-act=revive]']) assert.equal(await p.$(q), null);
+  const s = await saved(p); assert.equal(s.gamesPlayed, 6); assert.ok(s.progression.ink > 0);
+  await p.setViewportSize({ width: 844, height: 390 }); await shot(p, 'battle-results-wide');
+};
 const only = process.argv[3];
 /** Films a QR code at 30% brightness, slightly turned, and lets the game's own scanner read it. */
 tests.camera = async () => {
