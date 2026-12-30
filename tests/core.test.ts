@@ -91,12 +91,27 @@ test('every critter gets a start on the busiest small map', () => {
     assert.equal(e.state.entities.filter((x) => e.grid.counts[x.id] > 0 || x.alive).length >= 12, true, `seed ${seed}`);
   }
 });
+/** A plain flood fill of a 256 by 256 board: the same kind of work as a capture, to show how fast this machine is. */
+const fillBoard = (seen, stack) => {
+  seen.fill(0); seen[0] = 1; stack[0] = 0;
+  for (let top = 1; top;) {
+    const i = stack[--top], x = i % 256;
+    if (x > 0 && !seen[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+    if (x < 255 && !seen[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+    if (i >= 256 && !seen[i - 256]) { seen[i - 256] = 1; stack[top++] = i - 256; }
+    if (i < 65280 && !seen[i + 256]) { seen[i + 256] = 1; stack[top++] = i + 256; }
+  }
+};
+// Normally about 2.3 fills, so 5 catches a capture that has become over twice as slow.
 test('capture is fast enough', () => {
   const g = new Grid(256, 1600); g.disc(1, 0, 0, 90);
   const tr = path([[80, -60], [900, -800], [900, 800], [80, 60]]);
-  // The median of many runs, so other programs on the machine don't decide the result.
-  const ms = Array.from({ length: 201 }, () => { const t = performance.now(); g.capture(1, tr); return performance.now() - t; }).sort((x, y) => x - y)[100];
-  console.log('capture ms', ms.toFixed(3)); assert.ok(ms < 1.8);
+  const seen = new Uint8Array(65536), stack = new Int32Array(65536), captures = [], fills = [];
+  const time = (into, run) => { const t = performance.now(); run(); into.push(performance.now() - t); };
+  // Turn about, so a slow or busy machine slows both alike. The quickest tenth of each, so other programs don't decide the result.
+  for (let i = 0; i < 201; i++) { time(captures, () => g.capture(1, tr)); time(fills, () => fillBoard(seen, stack)); }
+  const [ms, unit] = [captures, fills].map((a) => a.sort((x, y) => x - y)[20]);
+  console.log('capture ms', ms.toFixed(3), 'fills', (ms / unit).toFixed(2)); assert.ok(ms < unit * 5, `a capture took ${(ms / unit).toFixed(2)} plain fills`);
 });
 test('heads clamp to the wall and slide', () => {
   const e = solo(); const p = e.entity(1); let slow = 0;
