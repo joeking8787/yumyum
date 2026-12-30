@@ -4,9 +4,10 @@ import { stepBoost } from './boost';
 import { cutsSelf, cutsTrail, headOn } from './collision';
 import { clampToArena, Grid } from './grid';
 import { BotController, type BotPreset } from './ai';
+import { Powerups, clearPowers } from './powerups';
 import { PI, Prng, TAU, dcos, dequantize, dist, dsin, quantize, wrap, datan2 } from './prng';
 import { ROSTER, PALETTE, shade } from '../render/creatures';
-import type { Entity, GameModeId, GameState, LeagueId, MapSize, PatternId } from './types';
+import type { Entity, GameModeId, GameState, LeagueId, MapSize, PatternId, PowerupId } from './types';
 
 export const DT = 1 / 60;
 /** Steering is read every 6 ticks (10 Hz) as one byte, live and in replays alike. */
@@ -22,9 +23,10 @@ export const MODES: Record<GameModeId, ModeInfo> = {
   giant: { name: 'Giant Arena', blurb: 'A huge picnic with room to roam.', radius: CONFIG.ARENA_RADIUS_GIANT, speed: SC, grid: CONFIG.GRID_SIZE_GIANT, limit: 0, league: 'bronze' },
   shrink: { name: 'Shrinking Zone', blurb: 'The edge creeps in after 30 seconds.', radius: RC, speed: SC, grid: GS, limit: CONFIG.SHRINK_DELAY_SEC + (RC - SHRINK_END_RADIUS) / CONFIG.SHRINK_RATE_PX_PER_SEC, league: 'silver' },
   crown: { name: 'Crown Hunt', blurb: 'Two minutes. Keep the crown for double Ink.', radius: RC, speed: SC, grid: GS, limit: 120, league: 'gold' },
+  battle: { name: 'Battle', blurb: '90 seconds of sneaky snacks.', radius: RC, speed: SC, grid: GS, limit: CONFIG.BATTLE_LIMIT_SEC, league: 'slate' },
 };
 
-const E: BotPreset = { tick: 0.35, cap: 260, aggression: 0.15 };
+const E: BotPreset = { tick: 0.35, cap: 260, aggression: 0.15, slow: true };
 const N: BotPreset = { tick: 0.18, cap: 380, aggression: 0.40 };
 const H: BotPreset = { tick: 0.09, cap: 520, aggression: 0.70 };
 const L: BotPreset = { ...H, aggression: 0.9 };
@@ -71,7 +73,14 @@ export type GameEvent =
   | { t: 'spawn'; id: number }
   | { t: 'boost'; id: number }
   | { t: 'victory'; id: number }
-  | { t: 'timeup' };
+  | { t: 'timeup'; /** Battle ended early because only this critter was left, or 0 if nobody was. */ last?: number }
+  // The rest happen only in Battle.
+  | { t: 'parcel'; kind: PowerupId; x: number; y: number }
+  | { t: 'pickup'; id: number; kind: PowerupId }
+  | { t: 'use'; id: number; kind: PowerupId; x: number; y: number }
+  | { t: 'jammed'; id: number; by: number }
+  | { t: 'finalLap' }
+  | { t: 'suddenDeath' };
 
 /** What knocked a critter out: its ribbon crossed, heads bumped, its last turf taken, the wall, or its own ribbon (bots only). */
 export type KnockOut = 'ribbon' | 'bump' | 'home' | 'wall' | 'self';
@@ -87,6 +96,16 @@ export function knockOutCause(how: KnockOut | undefined, who: string): string {
   }
 }
 
+/** The same for anyone in a list of results. */
+export function knockOutNote(how: KnockOut | undefined, who: string): string {
+  switch (how) {
+    case 'ribbon': return `${who || 'Someone'} crossed the ribbon`;
+    case 'bump': return who ? `Bumped heads with ${who}` : 'Bumped heads';
+    case 'home': return `${who || 'Someone'} took the last turf`;
+    default: return 'Never knocked out';
+  }
+}
+
 const BOT_NAMES = ['Mochi', 'Pickle', 'Biscuit', 'Noodle', 'Waffles', 'Pudding', 'Sprout', 'Tofu', 'Pesto', 'Peanut', 'Dumpling', 'Nacho',
   'Olive', 'Crumpet', 'Bagel', 'Kiwi', 'Muffin', 'Radish', 'Taco', 'Truffle', 'Pretzel', 'Clementine', 'Ravioli', 'Gumdrop'];
 
@@ -99,6 +118,13 @@ export class Engine {
   readonly crownSec = new Float64Array(16);
   readonly fullBoostSec = new Float64Array(16);
   readonly bots: BotController;
+  /** Snack parcels and their effects, in Battle only. */
+  readonly power: Powerups | null;
+  /** Each critter's latest knock-out, by id. */
+  readonly lastOut: ({ by: number; how: KnockOut } | undefined)[] = [];
+  /** Battle's last 30 seconds, and its last 15, when nobody comes back. */
+  finalLap = false;
+  suddenDeath = false;
   readonly speed: number;
   readonly limit: number;
   events: GameEvent[] = [];
@@ -117,6 +143,7 @@ export class Engine {
     this.grid = new Grid(Math.round(m.grid * k), R);
     this.rng = new Prng(opts.seed);
     this.bots = new BotController(this);
+    this.power = opts.mode === 'battle' ? new Powerups(this) : null;
     this.state = {
       phase: 'playing', mode: opts.mode, elapsedSec: 0, entities: [], crownId: null, crownDebounceTimer: 0,
       arenaRadius: R, totalPlayableCells: this.grid.total,
@@ -138,6 +165,7 @@ export class Engine {
         color: human?.color ?? (b >= colors.length ? shade(base, -0.13) : base), pattern: human?.pattern ?? critter.pattern,
         x: 0, y: 0, angle: 0, turnRate: 0, alive: false, trail: [], cellCount: 0, kills: 0,
         shieldTimer: 0, blinkTimer: 3, squashPhase: 0, boost: 0, edgeSec: 0, offSec: 0,
+        held: null, bubbleSec: 0, zoomSec: 0, jamFrozenSec: 0, jamSlowSec: 0,
       });
     }
     opts.bots.forEach((p, i) => this.bots.add(opts.humans.length + i + 1, p));
@@ -147,17 +175,25 @@ export class Engine {
   entity(id: number): Entity { return this.state.entities[id - 1]; }
   pct(id: number): number { return this.grid.pct(id); }
   score(e: Entity, pct = this.pct(e.id)): number { return Math.round(pct * 100) + e.kills * CONFIG.KILL_SCORE_BONUS; }
-  speedOf(e: Entity): number { return this.speed * (1 + CONFIG.BOOST_MAX * e.boost); }
+  speedOf(e: Entity): number {
+    let k = 1 + CONFIG.BOOST_MAX * e.boost;
+    if (e.zoomSec > 0) k = Math.min(CONFIG.BATTLE_SPEED_CAP, k * CONFIG.BATTLE_ZOOM_SPEED);
+    if (e.jamSlowSec > 0) k *= CONFIG.BATTLE_JAM_SPEED;
+    return this.speed * k;
+  }
   isSafe(e: Entity): boolean { return this.grid.owner(e.x, e.y) === e.id; }
   humans(): Entity[] { return this.state.entities.filter((e) => e.isPlayer); }
-  /** Best territory first, living critters before resting ones. */
+  /** Best territory first, living critters before resting ones. Battle splits ties by boops. */
   ranking(): Entity[] {
-    return this.state.entities.slice().sort((a, b) => this.grid.counts[b.id] - this.grid.counts[a.id] || a.id - b.id);
+    return this.state.entities.slice().sort((a, b) => this.grid.counts[b.id] - this.grid.counts[a.id] || (this.power ? b.kills - a.kills : 0) || a.id - b.id);
   }
 
   /** Steers a human. The byte is what a replay stores. */
   steer(id: number, byte: number): void { this.target[id] = dequantize(byte); }
   headingByte(id: number): number { return quantize(this.target[id]); }
+
+  /** Fires a critter's powerup on the next steering sample. */
+  use(id: number): void { this.power?.press(id); }
 
   /** Puts a knocked-out human back in (solo "Keep going"). */
   revive(id: number): boolean {
@@ -205,7 +241,7 @@ export class Engine {
     e.angle = dequantize(quantize(datan2(-by, -bx) + rng.range(-0.8, 0.8)));
     this.target[e.id] = e.angle;
     e.alive = true; e.trail = []; e.turnRate = 0; e.shieldTimer = CONFIG.SPAWN_SHIELD_SEC; e.squashPhase = 1;
-    e.boost = e.edgeSec = e.offSec = 0;
+    e.boost = e.edgeSec = e.offSec = 0; clearPowers(e);
     this.prev[e.id * 2 - 2] = bx; this.prev[e.id * 2 - 1] = by;
     this.respawnAt[e.id] = -1;
     grid.disc(e.id, bx, by, room);
@@ -222,10 +258,12 @@ export class Engine {
     let land = 0;
     if (landTo && share) { const w = this.entity(landTo); land = grid.transfer(e.id, landTo, share, w.x, w.y) / grid.total * 100; } else grid.clear(e.id);
     this.events.push({ t: 'kill', id: e.id, by, x: e.x, y: e.y, pct, crown, land, how, ...(at && { at }) });
-    e.alive = false; e.trail = []; e.boost = e.edgeSec = 0;
+    e.alive = false; e.trail = []; e.boost = e.edgeSec = 0; clearPowers(e);
+    this.lastOut[e.id] = { by, how };
     e.cellCount = 0;
     if (by && by !== e.id) this.entity(by).kills++;
-    if (!e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + this.rng.range(2, 4);
+    if (this.power && !e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + CONFIG.BATTLE_RESPAWN_SEC;
+    else if (!e.isPlayer) this.respawnAt[e.id] = this.state.elapsedSec + this.rng.range(2, 4);
     else if (this.opts.humanRespawn) this.respawnAt[e.id] = this.state.elapsedSec + 3;
   }
 
@@ -233,16 +271,19 @@ export class Engine {
   step(): void {
     const s = this.state, { grid, prev } = this, es = s.entities;
     if (s.phase !== 'playing') return;
+    const sample = this.tick % TICKS_PER_SAMPLE === 0;
     this.tick++; grid.stamp++;
     s.elapsedSec = this.tick * DT;
 
+    if (this.power) this.phases(this.limit - s.elapsedSec);
     this.bots.update(DT);
+    this.power?.before(sample, DT);
     const inset = CONFIG.HEAD_RADIUS, maxTurn = CONFIG.TURN_RATE_CAP * DT;
     for (const e of es) {
       if (!e.alive) continue;
       const p = e.id * 2 - 2;
       prev[p] = e.x; prev[p + 1] = e.y;
-      const turn = Math.max(-maxTurn, Math.min(maxTurn, wrap(this.target[e.id] - e.angle)));
+      const turn = e.jamFrozenSec > 0 ? 0 : Math.max(-maxTurn, Math.min(maxTurn, wrap(this.target[e.id] - e.angle)));
       e.angle = wrap(e.angle + turn);
       e.turnRate = turn / DT;
       const stride = this.speedOf(e) * DT;
@@ -271,6 +312,7 @@ export class Engine {
     }
 
     this.resolveCuts();
+    this.power?.after(DT);
 
     // Captures run in ascending id order, after every cut of this tick.
     for (const e of es) {
@@ -297,7 +339,7 @@ export class Engine {
 
     for (const e of es) {
       e.cellCount = grid.counts[e.id];
-      if (!e.alive && this.respawnAt[e.id] >= 0 && s.elapsedSec >= this.respawnAt[e.id] && !this.spawn(e)) this.respawnAt[e.id] = s.elapsedSec + 1;
+      if (!e.alive && !this.suddenDeath && this.respawnAt[e.id] >= 0 && s.elapsedSec >= this.respawnAt[e.id] && !this.spawn(e)) this.respawnAt[e.id] = s.elapsedSec + 1;
     }
     this.updateCrown();
 
@@ -306,10 +348,21 @@ export class Engine {
       this.events.push({ t: 'victory', id: e.id });
       return;
     }
-    if (this.limit && s.elapsedSec >= this.limit) {
+    const up = this.suddenDeath ? es.filter((e) => e.alive) : null;
+    if (up && up.length < 2) {
+      s.phase = 'gameover';
+      this.events.push({ t: 'timeup', last: up[0]?.id ?? 0 });
+    } else if (this.limit && s.elapsedSec >= this.limit) {
       s.phase = 'gameover';
       this.events.push({ t: 'timeup' });
     }
+  }
+
+  /** Battle's Final Lap and Sudden Death, by the seconds left. */
+  private phases(left: number): void {
+    if (!this.limit) return;
+    if (!this.finalLap && left <= CONFIG.BATTLE_FINAL_LAP_SEC) { this.finalLap = true; this.events.push({ t: 'finalLap' }); }
+    if (!this.suddenDeath && left <= CONFIG.BATTLE_SUDDEN_DEATH_SEC) { this.suddenDeath = true; this.events.push({ t: 'suddenDeath' }); }
   }
 
   private resolveCuts(): void {
@@ -321,14 +374,16 @@ export class Engine {
       const a = es[i], b = es[j];
       if (guarded[i] || guarded[j] || !headOn(a, b)) continue;
       const ca = this.grid.counts[a.id], cb = this.grid.counts[b.id];
-      if (ca <= cb && !safe[i]) out.set(a, { by: ca === cb ? 0 : b.id, how: 'bump' });
-      if (cb <= ca && !safe[j]) out.set(b, { by: ca === cb ? 0 : a.id, how: 'bump' });
+      // A Bubble can't lose a bump. An even match against one still goes to it.
+      const pa = a.bubbleSec > 0, pb = b.bubbleSec > 0;
+      if (ca <= cb && !safe[i] && !pa) out.set(a, { by: ca === cb && !pb ? 0 : b.id, how: 'bump' });
+      if (cb <= ca && !safe[j] && !pb) out.set(b, { by: ca === cb && !pa ? 0 : a.id, how: 'bump' });
     }
     for (let i = 0; i < es.length; i++) {
       const owner = es[i];
-      if (safe[i] || owner.trail.length < 2) continue;
-      // Crossing your own ribbon is harmless for people. Bots still play by the old rule.
-      if (!owner.isPlayer && cutsSelf(owner) && !out.has(owner)) out.set(owner, { by: owner.id, how: 'self' });
+      if (safe[i] || owner.trail.length < 2 || owner.bubbleSec > 0) continue;
+      // Crossing your own ribbon is harmless for people. Bots still play by the old rule, except in Battle.
+      if (!owner.isPlayer && !this.power && cutsSelf(owner) && !out.has(owner)) out.set(owner, { by: owner.id, how: 'self' });
       for (let j = 0; j < es.length; j++) {
         // A pair close enough to bump heads was settled by the tie-breaker above.
         if (j === i || guarded[j] || out.has(owner) || headOn(owner, es[j])) continue;

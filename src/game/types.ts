@@ -5,7 +5,9 @@ import type { CharacterId } from '../meta/characters';
 export type BotState = 'expand' | 'return' | 'cut' | 'evade' | 'wander';
 export type LeagueId = 'paper' | 'slate' | 'bronze' | 'silver' | 'gold' | 'crowned' | 'legend';
 export type MapSize = 'small' | 'medium' | 'large';
-export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown';
+export type GameModeId = 'classic' | 'blitz' | 'giant' | 'shrink' | 'crown' | 'battle';
+/** What a snack parcel holds, in Battle. */
+export type PowerupId = 'bubble' | 'zoom' | 'jam';
 
 /** The spec's eight patterns, plus the five extra ones its critter roster calls for. */
 export type PatternId = 'none' | 'stripes' | 'dots' | 'hatch' | 'waves' | 'chevrons' | 'hex' | 'scales'
@@ -34,6 +36,9 @@ export interface Entity extends Boost {
   squashPhase: number;   // spring squash-and-stretch timer
   botState?: BotState;
   stateTimer?: number;
+  // Battle only. Seconds count down to 0.
+  held: PowerupId | null;
+  bubbleSec: number; zoomSec: number; jamFrozenSec: number; jamSlowSec: number;
 }
 
 export interface GameState {

@@ -59,7 +59,7 @@ export function menuScreen(s: SaveDataV2, mode: GameModeId, update: boolean): st
       <div class="side">${btn('play', 'Play', 'go')}
       <div class="modes">${(Object.keys(MODES) as GameModeId[]).map((m) => { const open = s.unlocks.modes.includes(m); return `<button class="chip" data-act="mode" data-v="${m}" ${pressed(m === mode)} ${open ? '' : 'disabled'}>${MODES[m].name}${open ? '' : `<small>${LEAGUES[LEAGUE_IDS.indexOf(MODES[m].league)].name} League</small>`}</button>`; }).join('')}</div>
       <div class="setup">${mode === 'giant' ? '<button class="chip" disabled>Map<small>Giant</small></button>' : `<button class="chip" data-act="setup-next" data-v="size">Map<small>${cap(s.settings.mapSize)}</small></button>`}
-        <button class="chip" data-act="setup-next" data-v="players">Players<small>${s.settings.players || `Auto (${botsForSeed(leagueFor(p.trophies), mode, 0, s.settings.mapSize).length + 1})`}</small></button></div>
+        ${mode === 'battle' ? `<button class="chip" disabled>Players<small>${CONFIG.BATTLE_PLAYERS}</small></button>` : `<button class="chip" data-act="setup-next" data-v="players">Players<small>${s.settings.players || `Auto (${botsForSeed(leagueFor(p.trophies), mode, 0, s.settings.mapSize).length + 1})`}</small></button>`}</div>
       <p class="blurb">${MODES[mode].blurb}</p></div></div>
     <div>${update ? `<div class="row update">${btn('update', 'Update ready. Tap to reload', 'butter')}</div>` : ''}
     <nav class="nav">${btn('edit-face', 'Avatar', 'butter', '1')}${btn('go', 'Stickers', 'berry', 'book')}${btn('go', 'Quests', 'mint', 'quests')}${btn('go', 'Airplane', 'sky', 'air')}${btn('go', 'Settings', 'lav', 'settings')}</nav></div></div>`;
@@ -200,12 +200,19 @@ export function scanScreen(title: string, text: string, back: string): string {
 /** `mine` means the player holding this device won. On a shared screen, that says nothing. */
 export const versusTitle = (draw: boolean, shared: boolean, mine: boolean, winner: string): string =>
   draw ? 'It’s a tie!' : mine && !shared ? 'You win!' : `${winner} wins!`;
-export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keys?: number; keepGoing: number; share: boolean; again: string; faces: { face: string; ring: string; name?: string }[]; }
+const PLACES = ['First', 'Second', 'Third', 'Fourth'];
+export const battleTitle = (place: number, clear: boolean, last: boolean): string =>
+  place > 1 ? `${PLACES[place - 1]} place` : clear ? 'You claimed it all!' : last ? 'Last one standing!' : 'First place!';
+/** One critter's line in a Battle's results. */
+export interface PlaceInfo { name: string; face: string; ring: string; pct: number; boops: number; note: string; me: boolean; }
+const placeRow = (p: PlaceInfo, i: number): string => `<li${p.me ? ' class="me"' : ''}><b>${['1st', '2nd', '3rd', '4th'][i]}</b>${facePic(p.face, 132, `data-ring="${p.ring}" aria-hidden="true"`)}
+    <div><b>${esc(p.name)}</b><small>${p.boops} ${p.boops === 1 ? 'boop' : 'boops'} · ${esc(p.note)}</small></div><span class="pct">${p.pct.toFixed(1)}%</span></li>`;
+export interface EndInfo { title: string; pct: number; score: number; sub: string; rewards: Rewards | null; keys?: number; keepGoing: number; share: boolean; again: string; faces: { face: string; ring: string; name?: string }[]; /** Battle lists everyone in order instead of one big score. */ places?: PlaceInfo[]; }
 export function endScreen(e: EndInfo): string {
   const r = e.rewards;
   return `<div class="dim"><section class="sheet" style="max-width:480px" role="dialog" aria-label="${esc(e.title)}"><div class="body" style="padding-top:24px">
-    <div class="row winners">${e.faces.map((f) => `<div class="mid">${facePic(f.face, 210, `class="won" data-ring="${f.ring}" aria-hidden="true"`)}${f.name ? `<b>${esc(f.name)}</b>` : ''}</div>`).join('')}</div>
-    <h2 class="mid result">${esc(e.title)}</h2><p class="big">${e.pct.toFixed(1)}%</p><p class="mid">${esc(e.sub)}</p>
+    ${e.places ? '' : `<div class="row winners">${e.faces.map((f) => `<div class="mid">${facePic(f.face, 210, `class="won" data-ring="${f.ring}" aria-hidden="true"`)}${f.name ? `<b>${esc(f.name)}</b>` : ''}</div>`).join('')}</div>`}
+    <h2 class="mid result">${esc(e.title)}</h2>${e.places ? `<ol class="places">${e.places.map(placeRow).join('')}</ol>` : `<p class="big">${e.pct.toFixed(1)}%</p>`}<p class="mid">${esc(e.sub)}</p>
     ${r ? `<div class="gains"><span class="stat"><i class="gem"></i><b>+${r.ink}</b> Ink</span><span class="stat"><b>+${r.xp}</b> XP</span>${r.trophies ? `<span class="stat"><i class="medal" style="background:#f2b53c"></i><b>${r.trophies > 0 ? '+' : ''}${r.trophies}</b></span>` : ''}${e.keys ? `<span class="stat"><canvas data-prize="key" width="44" height="44"></canvas><b>+${keyCount(e.keys)}</b></span>` : ''}</div>
     <div class="pay">${r.lines.map(([l, n]) => `<span>${l} +${n}</span>`).join('')}</div>` : ''}
     <div class="row">${btn('again', e.again, 'go', '', 'id="primary"')}</div>

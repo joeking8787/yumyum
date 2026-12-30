@@ -1,8 +1,9 @@
 import { Sfx } from './audio/sfx';
 import { CONFIG } from './game/config';
-import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, knockOutCause, type GameEvent, type HumanSpec } from './game/engine';
+import { DIFFICULTY_BOTS, DT, Engine, MAP_SIZES, MODES, PLAYER_COUNTS, TICKS_PER_SAMPLE, botsForSeed, makeSeed, mapScale, resize, knockOutCause, knockOutNote, type GameEvent, type HumanSpec } from './game/engine';
 import type { BotPreset } from './game/ai';
 import { KeyHunt } from './game/keys';
+import { POWERUPS } from './game/powerups';
 import { quantize } from './game/prng';
 import type { Entity, GameModeId, MapSize, PatternId, SaveDataV2 } from './game/types';
 import { GhostPlayer, Recorder, decodeChallenge, encodeChallenge, isOldChallenge, toBase64Url, type GhostChallengeCode } from './ghosts/replay';
@@ -35,6 +36,7 @@ interface Session {
   keys: KeyHunt | null;      // only in matches from the main menu
   ghost: GhostPlayer | null; code: GhostChallengeCode | null;
   revived: boolean; deaths: number; bestLoop: number; bestPct: number; hadCrown: boolean; crownBoops: number;
+  lastUp?: number;           // set when a Battle ended with this critter the last one standing
   linger: number;            // seconds of play left after the match is decided, or -1
   cause: string;             // what knocked the player out, for the end screen
   snip: { x: number; y: number } | null;   // where their ribbon was crossed, so the camera can show it
@@ -281,7 +283,7 @@ export class App {
   }
 
   private session(kind: Kind, eng: Engine, extra: Partial<Session> = {}): Session {
-    this.r.clearFx(); this.acc = 0; this.paused = false; this.input.reset(); this.input.two = kind === '2p';
+    this.r.clearFx(); this.acc = 0; this.paused = false; this.input.reset(); this.input.two = kind === '2p'; this.input.useOn = kind === 'solo' && eng.opts.mode === 'battle';
     this.r.styles.clear();
     if (kind !== 'attract') {
       this.r.styles.set(extra.me ?? 1, this.styles());
@@ -300,15 +302,17 @@ export class App {
     const tip = this.save.gamesPlayed < 2 && (s.kind === 'solo' || s.kind === 'ghost');
     this.tipTime = tip ? 7 : 0;
     this.show('', '');
-    this.hud.show({ duo: s.kind === '2p', flip: this.air.flip, me: s.me, tip: tip ? `${matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to steer.' : 'Steer with the mouse or arrow keys.'} Leave your turf, loop back home, and everything inside is yours. Don’t let anyone cross your ribbon! Ride the arena’s edge to speed up.` : undefined }, s.eng);
+    this.hud.show({ duo: s.kind === '2p', flip: this.air.flip, me: s.me, tip: tip ? `${matchMedia('(pointer: coarse)').matches ? 'Drag anywhere to steer.' : 'Steer with the mouse or arrow keys.'} Leave your turf, loop back home, and everything inside is yours. Don’t let anyone cross your ribbon! Ride the arena’s edge to speed up.` : undefined,
+      onUse: this.input.useOn ? () => { this.input.pressUse(); if (s.eng.entity(s.me).held) this.sfx.tap(); } : undefined }, s.eng);
     (document.activeElement as HTMLElement | null)?.blur();
   }
 
   private startSolo(): void {
     this.commit();
     const seed = makeSeed(leagueFor(this.save.progression.trophies), Math.random()), { mapSize: size, players } = this.save.settings;
-    const eng = new Engine({ mode: this.mode, size, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode, players, size) });
-    this.begin(this.session('solo', eng, { players, rec: new Recorder(), keys: new KeyHunt(eng, 1) }));
+    const battle = this.mode === 'battle', n = battle ? CONFIG.BATTLE_PLAYERS : players;
+    const eng = new Engine({ mode: this.mode, size, seed, humans: [this.look()], bots: botsForSeed(seed, this.mode, n, size), humanRespawn: battle });
+    this.begin(this.session('solo', eng, { players: n, rec: new Recorder(), keys: battle ? null : new KeyHunt(eng, 1) }));
   }
   private race(text: string): void {
     if (isOldChallenge(text)) { this.error(OLD_GHOST); return; }
@@ -492,6 +496,8 @@ export class App {
     if (s.kind !== '2p') {
       const e = s.eng.entity(s.me);
       if (e.alive) a.follow(e, e.angle, s.eng.pct(e.id), full, this.paused ? 0 : dt);
+      // Out for good in Battle: watch the leader until the clock runs out.
+      else if (s.eng.suddenDeath && s.linger < 0) { const top = s.eng.ranking()[0]; a.follow(top, top.angle, s.eng.pct(top.id), full, this.paused ? 0 : dt); }
       // A ribbon crossed off screen: glide over to show who did it.
       else if (s.snip) a.follow(s.snip, 0, s.eng.pct(e.id), full, this.paused ? 0 : dt);
       return [{ rect: full, cam: a }];
@@ -522,6 +528,7 @@ export class App {
         const a = this.input.solo(this.meOnScreen());
         const byte = a === null ? eng.headingByte(1) : quantize(a);
         eng.steer(1, byte); s.rec.push(byte);
+        if (this.input.takeUse()) eng.use(1);
       }
       s.ghost?.step();
     } else if (s.kind === '2p') {
@@ -539,7 +546,7 @@ export class App {
     if (found === 'won' && spot) { this.sfx.coin(); this.r.pop('Key!', spot.x, spot.y - 30, '#8A5F1C', 34); this.toasts.add('You won a key!'); }
     if (eng.limit && s.kind !== 'attract') {
       const left = Math.ceil(eng.limit - eng.state.elapsedSec);
-      if (left !== this.lastSecond && left <= 5 && left > 0) this.sfx.tick();
+      if (left !== this.lastSecond && left > 0) { if (left <= 5) this.sfx.tick(); else if (eng.finalLap && left < CONFIG.BATTLE_FINAL_LAP_SEC && left !== CONFIG.BATTLE_SUDDEN_DEATH_SEC) this.sfx.softTick(); }
       this.lastSecond = left;
     }
   }
@@ -574,7 +581,19 @@ export class App {
         const e = eng.entity(ev.id);
         this.sfx.victory(); r.confetti(e.x, e.y);
         this.decide(ev.id === s.me, CONFIG.VICTORY_SLOWMO_SEC);
-      } else if (ev.t === 'timeup' && live) this.decide(false, 0.6);
+      } else if (ev.t === 'timeup' && live) {
+        s.lastUp = ev.last;
+        if (ev.last) { const e = eng.entity(ev.last); r.confetti(e.x, e.y); }
+        this.decide(false, ev.last === undefined ? 0.6 : 1.4);
+      } else if (ev.t === 'pickup') { if (mine(ev.id)) { const e = eng.entity(ev.id); this.sfx.pickup(); r.pop(`${POWERUPS[ev.kind]}!`, e.x, e.y - 46, '#C2417A', 24); } }
+      else if (ev.t === 'use') {
+        const e = eng.entity(ev.id), me = mine(ev.id);
+        r.burst(ev.x, ev.y, e.color, r.fxOf(e), 10, 0.7);
+        if (me) this.hud.used();
+        if (me || Math.hypot(ev.x - s.cams[0].x, ev.y - s.cams[0].y) < 500) this.sfx[ev.kind]();
+      } else if (ev.t === 'jammed') { if (mine(ev.id) || mine(ev.by)) { const e = eng.entity(ev.id); r.pop(mine(ev.id) ? 'Stuck in jam!' : 'Jammed!', e.x, e.y - 46, '#C2417A', 24); if (mine(ev.id)) this.sfx.jam(); } }
+      else if (ev.t === 'finalLap') { this.sfx.finalLap(); this.hud.banner('Final lap!', false); }
+      else if (ev.t === 'suddenDeath') { this.sfx.suddenDeath(); this.hud.banner('No more comebacks!', true); }
     }
   }
 
@@ -585,7 +604,7 @@ export class App {
     if (!rec) return;
     s.endTick = s.eng.tick; s.rec = null;
     this.shareCode = '';
-    if (rec.ok && !s.revived && (s.kind === 'solo' || s.kind === 'ghost')) {
+    if (rec.ok && !s.revived && s.mode !== 'battle' && (s.kind === 'solo' || s.kind === 'ghost')) {
       const me = s.eng.entity(1);
       this.shareCode = encodeChallenge({ seed: s.seed, mode: s.mode, size: s.eng.opts.size ?? 'large', players: s.players, name: me.name, face: me.face, creatureId: me.creatureId, pct: s.bestPct, kills: me.kills, durMs: s.endTick / 60 * 1000, bytes: toBase64Url(rec.bytes()) });
     }
@@ -596,6 +615,7 @@ export class App {
     if (id === s.me) s.bestPct = Math.max(s.bestPct, pct);
     if (s.kind === 'solo' || s.kind === 'ghost') {
       s.deaths++; s.hadCrown ||= crown;
+      if (s.mode === 'battle') return;      // back in three seconds, or watching the end of Sudden Death
       this.stopRecording();
       // A little longer when the camera has to travel to where the ribbon was crossed.
       s.linger = s.snip ? 1.6 : 0.9;
@@ -613,7 +633,7 @@ export class App {
       s.bestPct = Math.max(s.bestPct, eng.pct(1));
       s.hadCrown ||= eng.state.crownId === 1;
       this.stopRecording();
-      const first = iCleared || (eng.entity(1).alive && eng.ranking()[0].id === 1);
+      const first = iCleared || ((eng.entity(1).alive || s.mode === 'battle') && eng.ranking()[0].id === 1);
       s.finish = () => this.endSolo(iCleared, first);
     } else s.finish = () => this.endVersus(eng.state.phase === 'victory' ? 'Full clear!' : 'Time’s up!');
   }
@@ -640,6 +660,14 @@ export class App {
     let title = clear ? 'You claimed it all!' : won ? 'First place!' : s.eng.state.phase === 'gameover' ? 'Time’s up!' : 'Booped!';
     const parts = [`${res.score.toLocaleString()} points`, `${res.kills} ${res.kills === 1 ? 'boop' : 'boops'}`];
     if (title === 'Booped!' && s.cause) parts.unshift(s.cause);
+    let places: S.PlaceInfo[] | undefined;
+    if (s.mode === 'battle') {
+      const { eng } = s, order = eng.ranking();
+      title = S.battleTitle(order.findIndex((e) => e.id === 1) + 1, clear, !!s.lastUp);
+      parts.splice(1, 1);      // the table already counts boops
+      if (won && !clear) this.sfx.victory();
+      places = order.map((e) => { const out = eng.lastOut[e.id]; return { name: e.name, face: e.face, ring: e.color, pct: eng.pct(e.id), boops: e.kills, note: knockOutNote(out?.how, out?.by ? eng.entity(out.by).name : ''), me: e.id === 1 }; });
+    }
     if (s.code) {
       const target = Math.round(s.code.pct * 100) + s.code.kills * CONFIG.KILL_SCORE_BONUS;
       res.ghostBeaten = res.score > target;
@@ -648,10 +676,10 @@ export class App {
       if (res.ghostBeaten) this.sfx.victory();
     } else if (res.pct > this.save.highScorePct && this.save.gamesPlayed) parts.push('new best!');
     this.pending = res;
-    const left = s.kind === 'solo' && s.eng.state.phase === 'playing' ? CONTINUES - s.deaths + 1 : 0;
+    const left = s.kind === 'solo' && !places && s.eng.state.phase === 'playing' ? CONTINUES - s.deaths + 1 : 0;
     // While "Keep going" is open, show what stopping now would pay without banking it.
     const rewards = left > 0 ? applyMatch(structuredClone(this.save), res, Date.now()) : this.commit();
-    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keys: rewards?.lines.some((l) => l[0] === 'Spare keys') ? 0 : res.keys, keepGoing: left, share: !!this.shareCode, again: 'Play again', faces: [{ face: s.eng.entity(1).face, ring: s.eng.entity(1).color }] }));
+    this.show('end', S.endScreen({ title, pct: res.pct, score: res.score, sub: parts.join(' · '), rewards, keys: rewards?.lines.some((l) => l[0] === 'Spare keys') ? 0 : res.keys, keepGoing: left, share: !!this.shareCode, again: 'Play again', faces: [{ face: s.eng.entity(1).face, ring: s.eng.entity(1).color }], places }));
   }
 
   private endVersus(reason: string): void {
@@ -704,7 +732,7 @@ export class App {
     this.peer?.control({ t: 'pause', on: true });
     this.show('pause', S.pauseScreen());
   }
-  private resume(): void { this.paused = false; this.acc = 0; this.peer?.control({ t: 'pause', on: false }); this.show('', ''); }
+  private resume(): void { this.input.takeUse(); this.paused = false; this.acc = 0; this.peer?.control({ t: 'pause', on: false }); this.show('', ''); }
   /** Back to the menu. Leaving mid-match banks what was earned, and counts as a knock-out. */
   private quit(): void {
     const { s } = this;
