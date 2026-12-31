@@ -16,7 +16,7 @@ TypeScript, Vite and Canvas 2D. No runtime dependencies, no backend, and no imag
 
 Every push to `main` is tested, built and deployed to GitHub Pages by `.github/workflows/deploy.yml`.
 
-To put it on a phone, open the site once, then choose Add to Home Screen. After that it needs no network. The camera, offline mode and two-phone play all require HTTPS.
+To put it on a phone, open the site once, then choose Add to Home Screen. After that it needs no network. When a new version is out, a banner appears on the menu, or tap Force update in Settings to check for one and switch to it at once. The camera, offline mode and two-phone play all require HTTPS.
 
 ## Rules the spec left open
 
