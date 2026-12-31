@@ -304,18 +304,46 @@ tests.camera = async () => {
     await q.waitForSelector('#h-race', { state: 'attached', timeout: 12000 }); console.log('  camera read a', code.length, 'character code');
   } finally { await b2.close(); rmSync(file); }
 };
-/** A new build must wait for a tap on the menu banner. */
-tests.update = async () => {
+/** Serves a copy of the build that `release` can swap for a newer one, on its own port so flows can run together. */
+function site(port) {
   const dir = mkdtempSync(`${tmpdir()}/yumyum-`); cpSync('dist', dir, { recursive: true });
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
-  const srv = createServer((rq, rs) => { const f = rq.url === '/' ? '/index.html' : rq.url.split('?')[0]; try { const d = readFileSync(dir + f); rs.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'text/plain' }); rs.end(d); } catch { rs.writeHead(404); rs.end(); } }).listen(4198);
+  const srv = createServer((rq, rs) => { const f = rq.url === '/' ? '/index.html' : rq.url.split('?')[0]; try { const d = readFileSync(dir + f); rs.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'text/plain' }); rs.end(d); } catch { rs.writeHead(404); rs.end(); } }).listen(port);
+  return {
+    url: `http://localhost:${port}/`,
+    release: (id) => writeFileSync(`${dir}/sw.js`, readFileSync(`${dir}/sw.js`, 'utf8').replace(/yumyum-v1-\w+/, `yumyum-v1-${id}`)),
+    /** Leaves the new build half uploaded, so it can't finish installing. */
+    breakIcon: () => rmSync(`${dir}/icons/icon-192.png`),
+    close: () => { srv.close(); srv.closeAllConnections(); rmSync(dir, { recursive: true }); },
+  };
+}
+/** A new build must wait for a tap on the menu banner. */
+tests.update = async () => {
+  const w = site(4198);
   try {
-    const p = await (await browser.newContext()).newPage(); await p.goto('http://localhost:4198/'); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(400);
-    writeFileSync(`${dir}/sw.js`, readFileSync(`${dir}/sw.js`, 'utf8').replace(/yumyum-v1-\w+/, 'yumyum-v1-next'));
+    const p = await (await browser.newContext()).newPage(); await p.goto(w.url); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(400);
+    w.release('next');
     await p.reload(); await p.waitForSelector('[data-act=update]', { timeout: 9000 });
     await Promise.all([p.waitForNavigation(), p.click('[data-act=update]')]); await p.waitForSelector('text=Play');
     assert.deepEqual(await p.evaluate(() => caches.keys()), ['yumyum-v1-next']); assert.equal(await p.$('[data-act=update]'), null);
-  } finally { srv.close(); srv.closeAllConnections(); rmSync(dir, { recursive: true }); }
+  } finally { w.close(); }
+};
+/** Force update in Settings: says when nothing is newer, updates on a first visit, and never loses the working copy. */
+tests.force = async () => {
+  const w = site(4197);
+  try {
+    const p = await (await browser.newContext()).newPage(); await p.goto(w.url); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(400);
+    const keys = () => p.evaluate(() => caches.keys()), force = () => p.click('[data-act=force-update]');
+    await p.click('text=Settings'); await shot(p, 'force'); await force(); await p.waitForSelector('text=/latest version/');
+    // No reload since the first visit, when no worker was in charge yet.
+    w.release('two'); await Promise.all([p.waitForNavigation(), force()]); await p.waitForSelector('text=Play'); assert.deepEqual(await keys(), ['yumyum-v1-two']);
+    const name = await p.evaluate(() => localStorage.getItem('yumyum_save_v2')); assert.ok(name, 'the save is kept');
+    await p.click('text=Settings');
+    w.breakIcon(); w.release('three'); await force(); await p.waitForSelector('text=/Couldn’t get the update/');
+    assert.ok((await keys()).includes('yumyum-v1-two'), 'a failed update keeps the working copy');
+    assert.equal(await p.isEnabled('[data-act=force-update]'), true);
+    w.close(); await p.reload(); await p.click('text=Settings'); await force(); await p.waitForSelector('text=/Couldn’t get the update/');
+  } finally { try { w.close(); } catch { /* already closed */ } }
 };
 const queue = Object.entries(tests).filter(([n]) => !only || only.split(',').includes(n)), res = [];
 // Three flows at a time keeps memory use modest.

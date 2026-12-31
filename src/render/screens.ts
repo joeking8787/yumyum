@@ -152,6 +152,7 @@ export function settingsScreen(s: SaveDataV2): string {
   return sheet('Settings', `${toggle('Sound', 'Paper, pops and chimes', 'sound', t.soundOn)}${toggle('Gentle hum', 'Soft background tones', 'hum', t.ambientOn)}
     ${toggle('Bold patterns', 'Marks every turf with a strong pattern, so colours are easier to tell apart', 'patterns', t.patternMode)}
     ${choice('Touch steering', 'control', [['joystick', 'Joystick'], ['drag', 'Follow my finger']], t.controlMode)}
+    <div class="line"><div>Game version<small>Get the newest version now. Your progress is kept.</small></div>${btn('force-update', 'Force update', 'mint')}</div>
     <div><b>Back up progress</b><p>Copy this code somewhere safe, or paste one here to restore it.</p></div>
     <textarea id="backup" rows="3" spellcheck="false" aria-label="Backup code">${esc(JSON.stringify(s))}</textarea>
     <div class="row">${btn('backup-copy', 'Copy', 'mint')}${btn('backup-file', 'Save file', 'sky')}${btn('backup-open', 'Open file', 'sky')}${btn('backup-load', 'Restore', 'berry')}</div><input type="file" id="backup-in" accept=".json,application/json" hidden>`);

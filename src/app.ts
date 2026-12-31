@@ -68,6 +68,8 @@ export class App {
   private pending: MatchResult | null = null;
   private shareCode = '';
   private applyUpdate: (() => void) | null = null;
+  /** Downloads the newest build and returns how to switch to it, or null if this is it. Rejects if it can't be fetched. */
+  findUpdate: () => Promise<(() => void) | null> = async () => () => location.reload();
   private peer: Peer | null = null;
   private scanner: Scanner | null = null;
   private onCode: ((text: string) => boolean) | null = null;
@@ -111,6 +113,17 @@ export class App {
   // ---- shell -------------------------------------------------------------
 
   offerUpdate(apply: () => void): void { this.applyUpdate = apply; if (this.screen === 'menu') this.go('menu'); }
+  private async forceUpdate(): Promise<void> {
+    const b = document.querySelector<HTMLButtonElement>('[data-act=force-update]');
+    if (b) { b.disabled = true; b.textContent = 'Checking…'; }
+    try {
+      const apply = await this.findUpdate();
+      if (!apply) this.toasts.add('You have the latest version.');
+      // Anyone who has left Settings gets the menu banner instead, so it never lands mid-match.
+      else if (this.screen === 'settings') { this.persist(); apply(); return; }
+    } catch { this.toasts.add('Couldn’t get the update. Check your internet and try again.'); }
+    if (b) { b.disabled = false; b.textContent = 'Force update'; }
+  }
   resize(): void { this.r.resize(); }
   visibility(hidden: boolean): void {
     if (hidden) { this.input.reset(); this.sfx.sleep(); if (this.screen === '') this.pause(); this.persist(); } else this.acc = 0;
@@ -220,6 +233,7 @@ export class App {
         } catch { this.toasts.add('That isn’t a YumYum backup, so nothing was changed.'); }
         break;
       case 'update': this.applyUpdate?.(); break;
+      case 'force-update': void this.forceUpdate(); break;
 
       case 'pause': this.pause(); break;
       case 'resume': this.resume(); break;
